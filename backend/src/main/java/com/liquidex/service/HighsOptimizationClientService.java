@@ -39,8 +39,8 @@ public class HighsOptimizationClientService {
             SimplexSolverEngine ojAlgoSolverEngine,
             OptimizationSolutionValidator solutionValidator) {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(1500);
-        factory.setReadTimeout(3000);
+        factory.setConnectTimeout(5000);
+        factory.setReadTimeout(10000);
         this.restTemplate = new RestTemplate(factory);
         this.ojAlgoSolverEngine = ojAlgoSolverEngine;
         this.solutionValidator = solutionValidator;
