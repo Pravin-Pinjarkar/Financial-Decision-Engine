@@ -68,6 +68,8 @@ export async function apiRequest<T = any>(
     url.includes('/api/auth/register') ||
     url.includes('/api/auth/otp') ||
     url.includes('/api/auth/face') ||
+    url.includes('/api/auth/forgot-password') ||
+    url.includes('/api/auth/reset-password') ||
     url.includes('/api/auth/password-reset');
   if (response.status === 401 && !isAuthEndpoint) {
     console.warn('[FinView Auth] 401 Unauthorized received for URL:', url);
@@ -238,6 +240,24 @@ export const finviewApi = {
       method: 'PATCH',
       body: JSON.stringify(payload),
     }),
+
+  forgotPassword: (email: string) =>
+    apiRequest<{ sent: boolean; message: string; resendCooldownSeconds: number; expiresInSeconds: number }>(
+      '/api/auth/forgot-password',
+      {
+        method: 'POST',
+        body: JSON.stringify({ email }),
+      },
+    ),
+
+  resetPassword: (payload: { email: string; otp: string; newPassword: string }) =>
+    apiRequest<{ success: boolean; message: string }>(
+      '/api/auth/reset-password',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    ),
 
   sendPasswordResetOtp: (email: string) =>
     apiRequest<{ sent: boolean; message: string; resendCooldownSeconds: number; expiresInSeconds: number }>(

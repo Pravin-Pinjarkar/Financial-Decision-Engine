@@ -22,10 +22,14 @@ import org.springframework.stereotype.Service;
 import java.security.SecureRandom;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
 
 @Service
 public class FinviewAuthService {
@@ -39,7 +43,12 @@ public class FinviewAuthService {
     private CustomerRepository customerRepo;
     private FinancialProfileRepository profileRepo;
     private LoanRepository loanRepo;
+    @Autowired(required = false)
+    private org.springframework.data.mongodb.core.MongoTemplate mongoTemplate;
     private final SecureRandom secureRandom = new SecureRandom();
+    private final ConcurrentHashMap<String, Deque<Instant>> rateLimitBuckets = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Object> resetLocks = new ConcurrentHashMap<>();
+    private static final Pattern EMAIL_PATTERN = Pattern.compile("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$");
 
     public FinviewAuthService(
             FinviewUserRepository userRepo,
@@ -594,9 +603,193 @@ public class FinviewAuthService {
     public record PasswordResetVerifyRequest(String email, String otp) {}
     public record PasswordResetVerifyResponse(boolean verified, String message, String resetToken) {}
     public record PasswordResetConfirmRequest(String email, String resetToken, String newPassword, String confirmPassword) {}
+    public record ResetPasswordRequest(String email, String otp, String newPassword) {}
 
     public static class TooManyRequestsException extends RuntimeException {
         public TooManyRequestsException(String message) { super(message); }
+    }
+
+    private void enforceResetRateLimit(String key, int maxRequests, long windowSeconds) {
+        if (key == null || key.isBlank()) return;
+        Instant now = Instant.now();
+        Instant cutoff = now.minusSeconds(windowSeconds);
+        Deque<Instant> bucket = rateLimitBuckets.computeIfAbsent(key, k -> new ArrayDeque<>());
+        synchronized (bucket) {
+            while (!bucket.isEmpty() && bucket.peekFirst().isBefore(cutoff)) {
+                bucket.pollFirst();
+            }
+            if (bucket.size() >= maxRequests) {
+                throw new TooManyRequestsException("Too many password reset requests. Please try again later.");
+            }
+            bucket.addLast(now);
+        }
+    }
+
+    public PasswordResetSendResponse forgotPassword(String rawEmail, String clientIp) {
+        if (rawEmail == null || rawEmail.isBlank() || !EMAIL_PATTERN.matcher(rawEmail.trim()).matches()) {
+            throw new IllegalArgumentException("Please enter a valid email address.");
+        }
+        String email = rawEmail.trim().toLowerCase();
+        enforceResetRateLimit("email:" + email, 5, 900);
+        if (clientIp != null && !clientIp.isBlank()) {
+            enforceResetRateLimit("ip:" + clientIp.trim(), 10, 900);
+        }
+
+        String genericMessage = "If an account is registered with that email, a 6-digit verification code has been sent.";
+        Optional<FinviewUserDocument> optUser = userRepo.findByEmailIgnoreCase(email);
+        if (optUser.isEmpty() || !optUser.get().isActive()) {
+            return new PasswordResetSendResponse(true, genericMessage, 60, 600);
+        }
+
+        FinviewUserDocument user = optUser.get();
+        Instant now = Instant.now();
+        if (user.getResetOtpSentAt() != null && user.getResetOtpSentAt().plus(60, ChronoUnit.SECONDS).isAfter(now)) {
+            long waitSec = ChronoUnit.SECONDS.between(now, user.getResetOtpSentAt().plus(60, ChronoUnit.SECONDS));
+            throw new TooManyRequestsException("Please wait " + Math.max(1, waitSec) + " seconds before requesting another code.");
+        }
+
+        String otp = String.format("%06d", secureRandom.nextInt(1_000_000));
+        user.setResetOtpHash(passwordEncoder.encode(otp));
+        user.setResetOtpExpiresAt(now.plus(10, ChronoUnit.MINUTES));
+        user.setResetOtpAttempts(0);
+        user.setResetOtpSentAt(now);
+        user.setResetTokenHash(null);
+        user.setResetTokenExpiresAt(null);
+        userRepo.save(user);
+
+        boolean dispatched = emailService.sendPasswordResetOtpEmail(user.getEmail(), otp);
+        if (!dispatched) {
+            user.setResetOtpHash(null);
+            user.setResetOtpExpiresAt(null);
+            user.setResetOtpAttempts(0);
+            user.setResetOtpSentAt(null);
+            userRepo.save(user);
+            throw new IllegalStateException("Unable to deliver verification email at this time. Please try again later.");
+        }
+
+        if (auditService != null) {
+            auditService.recordForBank(
+                    user.getBankId() != null ? user.getBankId() : BankContext.SYSTEM_BANK_ID,
+                    user.getEmail(),
+                    user.getRole().name(),
+                    "PLATFORM",
+                    "PASSWORD_RESET_OTP_SENT",
+                    "USER",
+                    user.getId(),
+                    "Password reset OTP dispatched",
+                    Map.of("email", user.getEmail())
+            );
+        }
+        return new PasswordResetSendResponse(true, genericMessage, 60, 600);
+    }
+
+    public Map<String, Object> resetPassword(ResetPasswordRequest req) {
+        if (req == null || req.email() == null || req.email().isBlank() || !EMAIL_PATTERN.matcher(req.email().trim()).matches()) {
+            throw new IllegalArgumentException("Please enter a valid email address.");
+        }
+        if (req.otp() == null || !req.otp().trim().matches("\\d{6}")) {
+            throw new IllegalArgumentException("Please enter a valid 6-digit verification code.");
+        }
+        if (req.newPassword() == null || req.newPassword().isBlank()) {
+            throw new IllegalArgumentException("New password is required.");
+        }
+        validateStrongPassword(req.newPassword());
+
+        String email = req.email().trim().toLowerCase();
+        Object lock = resetLocks.computeIfAbsent(email, k -> new Object());
+        synchronized (lock) {
+            FinviewUserDocument user = userRepo.findByEmailIgnoreCase(email)
+                    .orElseThrow(() -> new BadCredentialsException("Invalid or expired verification code."));
+
+            if (user.getResetOtpHash() == null || user.getResetOtpExpiresAt() == null) {
+                throw new IllegalArgumentException("Verification code is invalid, expired, or has already been used.");
+            }
+
+            Instant now = Instant.now();
+            if (now.isAfter(user.getResetOtpExpiresAt())) {
+                user.setResetOtpHash(null);
+                user.setResetOtpExpiresAt(null);
+                user.setResetOtpAttempts(0);
+                userRepo.save(user);
+                throw new IllegalArgumentException("Verification code has expired. Please request a new code.");
+            }
+
+            if (user.getResetOtpAttempts() >= 5) {
+                user.setResetOtpHash(null);
+                user.setResetOtpExpiresAt(null);
+                userRepo.save(user);
+                throw new TooManyRequestsException("Maximum verification attempts exceeded. Please request a new code.");
+            }
+
+            String expectedOtpHash = user.getResetOtpHash();
+            if (!passwordEncoder.matches(req.otp().trim(), expectedOtpHash)) {
+                int attempts = user.getResetOtpAttempts() + 1;
+                user.setResetOtpAttempts(attempts);
+                if (attempts >= 5) {
+                    user.setResetOtpHash(null);
+                    user.setResetOtpExpiresAt(null);
+                }
+                userRepo.save(user);
+                int remaining = Math.max(0, 5 - attempts);
+                String msg = remaining > 0
+                        ? "Invalid verification code. " + remaining + " attempt(s) remaining."
+                        : "Invalid verification code. Maximum attempts reached; please request a new code.";
+                throw new BadCredentialsException(msg);
+            }
+
+            String newEncodedPassword = passwordEncoder.encode(req.newPassword());
+
+            if (mongoTemplate != null) {
+                var query = new org.springframework.data.mongodb.core.query.Query(
+                        org.springframework.data.mongodb.core.query.Criteria.where("_id").is(user.getId())
+                                .and("resetOtpHash").is(expectedOtpHash)
+                                .and("resetOtpExpiresAt").gt(now)
+                );
+                var update = new org.springframework.data.mongodb.core.query.Update()
+                        .set("passwordHash", newEncodedPassword)
+                        .set("updatedAt", now)
+                        .set("passwordUpdatedAt", now)
+                        .unset("resetOtpHash")
+                        .unset("resetOtpExpiresAt")
+                        .set("resetOtpAttempts", 0)
+                        .unset("resetOtpSentAt")
+                        .unset("resetTokenHash")
+                        .unset("resetTokenExpiresAt");
+                FinviewUserDocument updated = mongoTemplate.findAndModify(query, update, FinviewUserDocument.class);
+                if (updated == null) {
+                    throw new IllegalArgumentException("Verification code has already been used or expired.");
+                }
+            } else {
+                user.setPasswordHash(newEncodedPassword);
+                user.setUpdatedAt(now);
+                user.setPasswordUpdatedAt(now);
+                user.setResetOtpHash(null);
+                user.setResetOtpExpiresAt(null);
+                user.setResetOtpAttempts(0);
+                user.setResetOtpSentAt(null);
+                user.setResetTokenHash(null);
+                user.setResetTokenExpiresAt(null);
+                userRepo.save(user);
+            }
+
+            if (auditService != null) {
+                auditService.recordForBank(
+                        user.getBankId() != null ? user.getBankId() : BankContext.SYSTEM_BANK_ID,
+                        user.getEmail(),
+                        user.getRole().name(),
+                        "PLATFORM",
+                        "PASSWORD_RESET_COMPLETED",
+                        "USER",
+                        user.getId(),
+                        "Password successfully reset",
+                        Map.of("email", user.getEmail())
+                );
+            }
+            return Map.of(
+                    "success", true,
+                    "message", "Your password has been reset successfully. Please sign in with your new password."
+            );
+        }
     }
 
     public PasswordResetSendResponse sendPasswordResetOtp(String rawEmail) {

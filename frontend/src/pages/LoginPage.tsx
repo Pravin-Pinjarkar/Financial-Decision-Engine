@@ -61,6 +61,106 @@ export default function LoginPage({ initialMode = 'login' }: { initialMode?: 'lo
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
+  // ════════════ FORGOT PASSWORD MODAL STATE ════════════
+  const [resetModalOpen, setResetModalOpen] = useState(false);
+  const [resetStep, setResetStep] = useState<'email' | 'otp'>('email');
+  const [resetEmail, setResetEmail] = useState('');
+  const [resetOtp, setResetOtp] = useState('');
+  const [resetNewPassword, setResetNewPassword] = useState('');
+  const [resetConfirmPassword, setResetConfirmPassword] = useState('');
+  const [showResetPassword, setShowResetPassword] = useState(false);
+  const [resetBusy, setResetBusy] = useState(false);
+  const [resetCooldown, setResetCooldown] = useState(0);
+  const [resetError, setResetError] = useState<string | null>(null);
+  const [resetInfo, setResetInfo] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (resetCooldown <= 0) return;
+    const t = window.setInterval(() => {
+      setResetCooldown((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(t);
+  }, [resetCooldown]);
+
+  const openResetModal = () => {
+    setResetEmail(email && email.includes('@') ? email : '');
+    setResetOtp('');
+    setResetNewPassword('');
+    setResetConfirmPassword('');
+    setResetStep('email');
+    setResetError(null);
+    setResetInfo(null);
+    setResetModalOpen(true);
+  };
+
+  const handleSendResetOtp = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (resetBusy) return;
+    setResetError(null);
+    setResetInfo(null);
+    const trimmed = resetEmail.trim().toLowerCase();
+    if (!trimmed || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+      setResetError('Please enter a valid email address.');
+      return;
+    }
+    setResetBusy(true);
+    try {
+      const res = await finviewApi.forgotPassword(trimmed);
+      setResetEmail(trimmed);
+      setResetInfo(res.message);
+      setResetCooldown(res.resendCooldownSeconds || 60);
+      setResetStep('otp');
+    } catch (err: any) {
+      setResetError(err?.message || 'Unable to send reset verification code.');
+    } finally {
+      setResetBusy(false);
+    }
+  };
+
+  const handleSubmitResetPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (resetBusy) return;
+    setResetError(null);
+    setResetInfo(null);
+    const cleanOtp = resetOtp.replace(/\D/g, '').trim();
+    if (cleanOtp.length !== 6) {
+      setResetError('Please enter the 6-digit verification code.');
+      return;
+    }
+    if (resetNewPassword.length < 8) {
+      setResetError('New password must be at least 8 characters long.');
+      return;
+    }
+    if (!/[A-Z]/.test(resetNewPassword) || !/[a-z]/.test(resetNewPassword) || !/\d/.test(resetNewPassword) || !/[^A-Za-z0-9]/.test(resetNewPassword)) {
+      setResetError('Password must include uppercase, lowercase, a number, and a special character.');
+      return;
+    }
+    if (resetNewPassword !== resetConfirmPassword) {
+      setResetError('New password and confirmation password do not match.');
+      return;
+    }
+    setResetBusy(true);
+    try {
+      const res = await finviewApi.resetPassword({
+        email: resetEmail.trim().toLowerCase(),
+        otp: cleanOtp,
+        newPassword: resetNewPassword,
+      });
+      setResetModalOpen(false);
+      setResetOtp('');
+      setResetNewPassword('');
+      setResetConfirmPassword('');
+      setEmail(resetEmail.trim().toLowerCase());
+      setPassword('');
+      setError(null);
+      setSuccessMessage(res.message || 'Password reset successful. Sign in with your new password.');
+    } catch (err: any) {
+      setResetError(err?.message || 'Failed to reset password.');
+    } finally {
+      setResetBusy(false);
+    }
+  };
+
   // ════════════ 2FA OTP STATE ════════════
   const [otpDigits, setOtpDigits] = useState<string[]>(['', '', '', '', '', '']);
   const [otpTimer, setOtpTimer] = useState<number>(60);
@@ -776,12 +876,13 @@ export default function LoginPage({ initialMode = 'login' }: { initialMode?: 'lo
                     </div>
                     {mode === 'login' && (
                       <div className="mt-1.5 flex justify-end">
-                        <Link
-                          to="/forgot-password"
-                          className="text-xs font-semibold text-[#B45309] hover:text-[#92400E] hover:underline transition"
+                        <button
+                          type="button"
+                          onClick={openResetModal}
+                          className="text-xs font-semibold text-[#B45309] hover:text-[#92400E] hover:underline transition cursor-pointer"
                         >
                           Forgot Password?
-                        </Link>
+                        </button>
                       </div>
                     )}
                   </div>
@@ -1251,6 +1352,180 @@ export default function LoginPage({ initialMode = 'login' }: { initialMode?: 'lo
           </div>
         </div>
       </main>
+
+      {/* ════════════ COMPACT FORGOT PASSWORD & OTP RESET MODAL ════════════ */}
+      {resetModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="reset-modal-title"
+        >
+          <div className="w-full max-w-md rounded-2xl bg-white border border-slate-200 shadow-2xl p-6 sm:p-7">
+            <div className="flex items-center justify-between mb-4">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-[#0F172A] text-[#D99B66] flex items-center justify-center">
+                  <KeyRound className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 id="reset-modal-title" className="text-base font-bold text-[#0F172A]">
+                    {resetStep === 'email' ? 'Reset Your Password' : 'Verify OTP & Set Password'}
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    {resetStep === 'email'
+                      ? 'Enter your email to receive a 6-digit reset OTP.'
+                      : `Code sent to ${resetEmail}`}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setResetModalOpen(false)}
+                className="text-xs font-semibold text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+
+            {resetInfo && (
+              <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-800 flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>{resetInfo}</span>
+              </div>
+            )}
+
+            {resetError && (
+              <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700 flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-red-500 shrink-0" />
+                <span>{resetError}</span>
+              </div>
+            )}
+
+            {resetStep === 'email' ? (
+              <form onSubmit={handleSendResetOtp} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Registered Email Address
+                  </label>
+                  <div className="relative">
+                    <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="email"
+                      required
+                      value={resetEmail}
+                      onChange={(e) => setResetEmail(e.target.value)}
+                      placeholder="name@institution.com"
+                      className="w-full rounded-xl border border-slate-200 bg-[#FAF9F7] focus:bg-white pl-10 pr-3.5 py-2.5 text-sm text-slate-900 focus:border-[#B45309] focus:outline-none focus:ring-2 focus:ring-[#B45309]/15 transition"
+                    />
+                  </div>
+                </div>
+                <div className="flex items-center justify-between gap-3 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setResetModalOpen(false)}
+                    className="px-4 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                  >
+                    Back to Login
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={resetBusy}
+                    className="flex-1 py-2.5 px-4 rounded-xl bg-gradient-to-r from-[#B87333] to-[#9A4D1A] text-white text-xs font-semibold shadow disabled:opacity-60 cursor-pointer"
+                  >
+                    {resetBusy ? 'Sending OTP...' : 'Send Reset OTP'}
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <form onSubmit={handleSubmitResetPassword} className="space-y-3.5">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    6-Digit OTP Code
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    required
+                    value={resetOtp}
+                    onChange={(e) => setResetOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="••••••"
+                    className="w-full rounded-xl border border-slate-200 bg-[#FAF9F7] focus:bg-white px-3.5 py-2.5 text-center tracking-[0.4em] font-mono text-base font-bold text-slate-900 focus:border-[#B45309] focus:outline-none focus:ring-2 focus:ring-[#B45309]/15 transition"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    New Password
+                  </label>
+                  <div className="relative">
+                    <input
+                      type={showResetPassword ? 'text' : 'password'}
+                      required
+                      value={resetNewPassword}
+                      onChange={(e) => setResetNewPassword(e.target.value)}
+                      placeholder="Min 8 chars, upper, lower, digit, symbol"
+                      className="w-full rounded-xl border border-slate-200 bg-[#FAF9F7] focus:bg-white px-3.5 py-2 pr-10 text-sm text-slate-900 focus:border-[#B45309] focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowResetPassword((p) => !p)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                    >
+                      {showResetPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Confirm New Password
+                  </label>
+                  <input
+                    type={showResetPassword ? 'text' : 'password'}
+                    required
+                    value={resetConfirmPassword}
+                    onChange={(e) => setResetConfirmPassword(e.target.value)}
+                    placeholder="Re-enter new password"
+                    className="w-full rounded-xl border border-slate-200 bg-[#FAF9F7] focus:bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-[#B45309] focus:outline-none"
+                  />
+                </div>
+
+                <div className="flex items-center justify-between text-xs pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setResetStep('email');
+                      setResetError(null);
+                      setResetInfo(null);
+                    }}
+                    className="text-slate-500 hover:text-slate-800 font-medium cursor-pointer"
+                  >
+                    ← Back
+                  </button>
+                  <button
+                    type="button"
+                    disabled={resetBusy || resetCooldown > 0}
+                    onClick={() => handleSendResetOtp()}
+                    className="font-semibold text-[#B45309] hover:underline disabled:text-slate-400 cursor-pointer"
+                  >
+                    {resetCooldown > 0 ? `Resend in ${resetCooldown}s` : 'Resend OTP'}
+                  </button>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={resetBusy}
+                  className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-[#0F172A] to-[#1E293B] text-white text-xs font-semibold shadow disabled:opacity-60 cursor-pointer"
+                >
+                  {resetBusy ? 'Resetting Password...' : 'Reset Password'}
+                </button>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

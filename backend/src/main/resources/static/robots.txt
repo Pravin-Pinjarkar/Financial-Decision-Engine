@@ -1,0 +1,14 @@
+User-agent: *
+Allow: /
+
+Disallow: /login
+Disallow: /register
+Disallow: /forgot-password
+Disallow: /dashboard
+Disallow: /intelligence/
+Disallow: /decision/
+Disallow: /monitoring/
+Disallow: /system/
+Disallow: /api/
+
+Sitemap: https://fview.website/sitemap.xml

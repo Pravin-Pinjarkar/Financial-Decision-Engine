@@ -20,7 +20,14 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -35,12 +42,11 @@ class PasswordResetServiceTest {
     @Mock
     private BankRepository bankRepo;
     @Mock
-    private FinviewJwtService jwtService;
-    @Mock
     private FinviewAuditService auditService;
     @Mock
     private FinviewEmailService emailService;
 
+    private FinviewJwtService jwtService;
     private PasswordEncoder passwordEncoder;
     private FinviewAuthService authService;
     private FinviewUserDocument testUser;
@@ -48,6 +54,7 @@ class PasswordResetServiceTest {
     @BeforeEach
     void setUp() {
         passwordEncoder = new BCryptPasswordEncoder();
+        jwtService = new FinviewJwtService("Test-FinView-256Bit-JWT-Secret-Key-For-Unit-Tests-2026", 28800000L);
         authService = new FinviewAuthService(
                 userRepo, bankRepo, passwordEncoder, jwtService, auditService, emailService);
         testUser = FinviewUserDocument.builder()
@@ -63,32 +70,21 @@ class PasswordResetServiceTest {
     }
 
     @Test
-    void sendOtpRejectsUnknownEmail() {
+    void unknownEmailReceivesGenericResponseWithoutEnumeration() {
         when(userRepo.findByEmailIgnoreCase("unknown@finview.test")).thenReturn(Optional.empty());
-        assertThrows(IllegalArgumentException.class,
-                () -> authService.sendPasswordResetOtp("unknown@finview.test"));
+        var res = authService.forgotPassword("unknown@finview.test", "127.0.0.1");
+        assertTrue(res.sent());
+        assertTrue(res.message().contains("If an account is registered"));
         verify(emailService, never()).sendPasswordResetOtpEmail(anyString(), anyString());
     }
 
     @Test
-    void sendOtpThrowsAndClearsCooldownWhenEmailDeliveryFails() {
-        when(userRepo.findByEmailIgnoreCase("customer@finview.test")).thenReturn(Optional.of(testUser));
-        when(userRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
-        when(emailService.sendPasswordResetOtpEmail(anyString(), anyString())).thenReturn(false);
-
-        assertThrows(IllegalStateException.class,
-                () -> authService.sendPasswordResetOtp("customer@finview.test"));
-        assertNull(testUser.getResetOtpHash());
-        assertNull(testUser.getResetOtpSentAt());
-    }
-
-    @Test
-    void sendOtpEnforcesCooldownAndHashesOtp() {
+    void existingUserForgotPasswordHashesOtpEnforcesCooldownAndHandlesEmailFailure() {
         when(userRepo.findByEmailIgnoreCase("customer@finview.test")).thenReturn(Optional.of(testUser));
         when(userRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(emailService.sendPasswordResetOtpEmail(anyString(), anyString())).thenReturn(true);
 
-        var res = authService.sendPasswordResetOtp("  Customer@FinView.Test  ");
+        var res = authService.forgotPassword("  Customer@FinView.Test ", "10.0.0.1");
         assertTrue(res.sent());
         assertEquals(60, res.resendCooldownSeconds());
 
@@ -98,15 +94,23 @@ class PasswordResetServiceTest {
         assertTrue(otp.matches("\\d{6}"));
         assertNotEquals(otp, testUser.getResetOtpHash());
         assertTrue(passwordEncoder.matches(otp, testUser.getResetOtpHash()));
-        assertNotNull(testUser.getResetOtpExpiresAt());
 
-        // Immediate resend blocked by 60s cooldown
+        // Resend cooldown enforced
         assertThrows(FinviewAuthService.TooManyRequestsException.class,
-                () -> authService.sendPasswordResetOtp("customer@finview.test"));
+                () -> authService.forgotPassword("customer@finview.test", "10.0.0.1"));
+
+        // Email failure clears OTP & cooldown and throws safe message
+        testUser.setResetOtpSentAt(null);
+        when(emailService.sendPasswordResetOtpEmail(anyString(), anyString())).thenReturn(false);
+        IllegalStateException ex = assertThrows(IllegalStateException.class,
+                () -> authService.forgotPassword("customer@finview.test", "10.0.0.1"));
+        assertFalse(ex.getMessage().toLowerCase().contains("smtp"));
+        assertNull(testUser.getResetOtpHash());
+        assertNull(testUser.getResetOtpSentAt());
     }
 
     @Test
-    void verifyOtpLocksAfterFiveFailedAttemptsAndRejectsExpiredOtp() {
+    void invalidExpiredShortPasswordAndAttemptLimitsRejected() {
         when(userRepo.findByEmailIgnoreCase("customer@finview.test")).thenReturn(Optional.of(testUser));
         when(userRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
@@ -114,60 +118,95 @@ class PasswordResetServiceTest {
         testUser.setResetOtpExpiresAt(Instant.now().plus(10, ChronoUnit.MINUTES));
         testUser.setResetOtpAttempts(0);
 
+        // Short password < 8 chars rejected
+        assertThrows(IllegalArgumentException.class, () ->
+                authService.resetPassword(new FinviewAuthService.ResetPasswordRequest(
+                        "customer@finview.test", "123456", "Ab1@x")));
+
+        // 5 wrong OTP attempts lock out and clear hash
         for (int i = 0; i < 5; i++) {
             assertThrows(BadCredentialsException.class, () ->
-                    authService.verifyPasswordResetOtp(
-                            new FinviewAuthService.PasswordResetVerifyRequest("customer@finview.test", "000000")));
+                    authService.resetPassword(new FinviewAuthService.ResetPasswordRequest(
+                            "customer@finview.test", "000000", "NewPass@2026")));
         }
-        assertNull(testUser.getResetOtpHash(), "OTP hash should be cleared after 5 failed attempts");
+        assertNull(testUser.getResetOtpHash());
 
-        // Expired OTP check
+        // Expired OTP rejected
         testUser.setResetOtpHash(passwordEncoder.encode("654321"));
         testUser.setResetOtpExpiresAt(Instant.now().minus(1, ChronoUnit.MINUTES));
         testUser.setResetOtpAttempts(0);
         assertThrows(IllegalArgumentException.class, () ->
-                authService.verifyPasswordResetOtp(
-                        new FinviewAuthService.PasswordResetVerifyRequest("customer@finview.test", "654321")));
+                authService.resetPassword(new FinviewAuthService.ResetPasswordRequest(
+                        "customer@finview.test", "654321", "NewPass@2026")));
         assertNull(testUser.getResetOtpHash());
     }
 
     @Test
-    void fullResetFlowUpdatesPasswordAndPreventsTokenReuse() {
+    void validOtpSurvivesRestartUpdatesPasswordAllowsLoginAndRejectsReuse() {
         when(userRepo.findByEmailIgnoreCase("customer@finview.test")).thenReturn(Optional.of(testUser));
         when(userRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(emailService.sendPasswordResetOtpEmail(anyString(), anyString())).thenReturn(true);
 
-        authService.sendPasswordResetOtp("customer@finview.test");
+        authService.forgotPassword("customer@finview.test", "10.0.0.2");
         ArgumentCaptor<String> otpCaptor = ArgumentCaptor.forClass(String.class);
         verify(emailService).sendPasswordResetOtpEmail(eq("customer@finview.test"), otpCaptor.capture());
+        String otp = otpCaptor.getValue();
 
-        var verifyRes = authService.verifyPasswordResetOtp(
-                new FinviewAuthService.PasswordResetVerifyRequest("customer@finview.test", otpCaptor.getValue()));
-        assertTrue(verifyRes.verified());
-        assertNotNull(verifyRes.resetToken());
+        // Simulate application restart by creating a new FinviewAuthService backed by same persisted user
+        FinviewAuthService restartedService = new FinviewAuthService(
+                userRepo, bankRepo, passwordEncoder, jwtService, auditService, emailService);
+
+        var resetRes = restartedService.resetPassword(
+                new FinviewAuthService.ResetPasswordRequest("customer@finview.test", otp, "NewPass@2026"));
+        assertEquals(true, resetRes.get("success"));
+        assertTrue(passwordEncoder.matches("NewPass@2026", testUser.getPasswordHash()));
         assertNull(testUser.getResetOtpHash());
 
-        // Weak password rejected
+        // Reused OTP rejected
         assertThrows(IllegalArgumentException.class, () ->
-                authService.confirmPasswordReset(new FinviewAuthService.PasswordResetConfirmRequest(
-                        "customer@finview.test", verifyRes.resetToken(), "weak", "weak")));
+                restartedService.resetPassword(
+                        new FinviewAuthService.ResetPasswordRequest("customer@finview.test", otp, "Another@2026")));
 
-        // Mismatch rejected
-        assertThrows(IllegalArgumentException.class, () ->
-                authService.confirmPasswordReset(new FinviewAuthService.PasswordResetConfirmRequest(
-                        "customer@finview.test", verifyRes.resetToken(), "NewPass@2026", "OtherPass@2026")));
+        // New password works with login; old password fails
+        var loginRes = restartedService.login(new FinviewAuthService.LoginRequest(
+                "customer@finview.test", "NewPass@2026", "CUSTOMER", "BANK-A", null));
+        assertNotNull(loginRes.token());
 
-        // Valid reset succeeds
-        var confirmRes = authService.confirmPasswordReset(new FinviewAuthService.PasswordResetConfirmRequest(
-                "customer@finview.test", verifyRes.resetToken(), "NewPass@2026", "NewPass@2026"));
-        assertEquals(true, confirmRes.get("success"));
-        assertTrue(passwordEncoder.matches("NewPass@2026", testUser.getPasswordHash()));
-        assertFalse(passwordEncoder.matches("OldPass@123", testUser.getPasswordHash()));
-        assertNull(testUser.getResetTokenHash());
+        assertThrows(BadCredentialsException.class, () ->
+                restartedService.login(new FinviewAuthService.LoginRequest(
+                        "customer@finview.test", "OldPass@123", "CUSTOMER", "BANK-A", null)));
+    }
 
-        // Token reuse rejected
-        assertThrows(IllegalArgumentException.class, () ->
-                authService.confirmPasswordReset(new FinviewAuthService.PasswordResetConfirmRequest(
-                        "customer@finview.test", verifyRes.resetToken(), "Another@2026", "Another@2026")));
+    @Test
+    void concurrentResetRequestsCannotReuseSingleOtp() throws Exception {
+        when(userRepo.findByEmailIgnoreCase("customer@finview.test")).thenReturn(Optional.of(testUser));
+        when(userRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        testUser.setResetOtpHash(passwordEncoder.encode("778899"));
+        testUser.setResetOtpExpiresAt(Instant.now().plus(10, ChronoUnit.MINUTES));
+        testUser.setResetOtpAttempts(0);
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        AtomicInteger successes = new AtomicInteger(0);
+        AtomicInteger failures = new AtomicInteger(0);
+        List<Callable<Void>> tasks = new ArrayList<>();
+        for (int i = 0; i < 2; i++) {
+            tasks.add(() -> {
+                try {
+                    authService.resetPassword(new FinviewAuthService.ResetPasswordRequest(
+                            "customer@finview.test", "778899", "Concurrent@2026"));
+                    successes.incrementAndGet();
+                } catch (Exception ex) {
+                    failures.incrementAndGet();
+                }
+                return null;
+            });
+        }
+        List<Future<Void>> futures = pool.invokeAll(tasks);
+        for (Future<Void> f : futures) f.get();
+        pool.shutdown();
+
+        assertEquals(1, successes.get());
+        assertEquals(1, failures.get());
     }
 }

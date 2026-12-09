@@ -175,6 +175,44 @@ public class FinviewAuthController {
 
     // ══════════════════ PASSWORD RESET (EMAIL OTP) ══════════════════
 
+    @PostMapping("/forgot-password")
+    public ResponseEntity<?> forgotPassword(
+            @RequestBody FinviewAuthService.PasswordResetSendRequest request,
+            jakarta.servlet.http.HttpServletRequest httpRequest) {
+        try {
+            String forwarded = httpRequest != null ? httpRequest.getHeader("X-Forwarded-For") : null;
+            String clientIp = (forwarded != null && !forwarded.isBlank())
+                    ? forwarded.split(",")[0].trim()
+                    : (httpRequest != null ? httpRequest.getRemoteAddr() : null);
+            return ResponseEntity.ok(authService.forgotPassword(request != null ? request.email() : null, clientIp));
+        } catch (FinviewAuthService.TooManyRequestsException ex) {
+            return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                    .body(Map.of("error", "Too Many Requests", "message", ex.getMessage()));
+        } catch (IllegalStateException ex) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .body(Map.of("error", "Email Delivery Unavailable", "message", ex.getMessage()));
+        } catch (Exception ex) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of("error", "Bad Request", "message", ex.getMessage()));
+        }
+    }
+
+    @PostMapping("/reset-password")
+    public ResponseEntity<?> resetPassword(@RequestBody FinviewAuthService.ResetPasswordRequest request) {
+        try {
+            return ResponseEntity.ok(authService.resetPassword(request));
+        } catch (FinviewAuthService.TooManyRequestsException ex) {
+            return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                    .body(Map.of("error", "Too Many Requests", "message", ex.getMessage()));
+        } catch (BadCredentialsException ex) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("error", "Unauthorized", "message", ex.getMessage()));
+        } catch (Exception ex) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of("error", "Bad Request", "message", ex.getMessage()));
+        }
+    }
+
     @PostMapping("/password-reset/send-otp")
     public ResponseEntity<?> sendPasswordResetOtp(@RequestBody FinviewAuthService.PasswordResetSendRequest request) {
         try {

@@ -128,12 +128,7 @@ export default function App() {
       <BrowserRouter>
         <SessionExpiredOverlay />
         <Routes>
-          <Route path="/" element={<LandingPage initialSection="home" />} />
-          <Route path="/overview" element={<LandingPage initialSection="overview" />} />
-          <Route path="/modules" element={<LandingPage initialSection="modules" />} />
-          <Route path="/architecture" element={<LandingPage initialSection="architecture" />} />
-          <Route path="/technology" element={<LandingPage initialSection="technology" />} />
-          <Route path="/team" element={<LandingPage initialSection="team" />} />
+          <Route path="/" element={<LandingPage />} />
           <Route path="/login" element={<LoginPage initialMode="login" />} />
           <Route path="/register" element={<LoginPage initialMode="register" />} />
           <Route path="/forgot-password" element={<ForgotPasswordPage />} />

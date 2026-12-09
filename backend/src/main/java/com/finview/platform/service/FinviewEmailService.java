@@ -166,7 +166,7 @@ public class FinviewEmailService {
                         <span style="display: block; color: #64748b; font-size: 11px; margin-top: 8px;">Expires in 10 minutes • Single use only</span>
                       </div>
                       <p style="color: #64748b; font-size: 12px; line-height: 1.5; margin: 0;">
-                        If you did not request a password reset, you can safely ignore this email. Your existing password remains unchanged.
+                        Do not share this verification code with anyone. If you did not request a password reset, you can safely ignore this email and your existing password will remain unchanged.
                       </p>
                     </div>
                     <div style="background-color: #f8fafc; border-top: 1px solid #e2e8f0; padding: 16px 32px; text-align: center;">
