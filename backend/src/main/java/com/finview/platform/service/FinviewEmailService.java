@@ -1,5 +1,6 @@
 package com.finview.platform.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.mail.internet.MimeMessage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -16,6 +17,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Map;
 import java.util.Properties;
 
 @Service
@@ -84,15 +86,6 @@ public class FinviewEmailService {
         log.info("================================================================================");
 
         try {
-            JavaMailSender sender = getActiveSender();
-            MimeMessage message = sender.createMimeMessage();
-            MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
-
-            String fromSender = (username != null && !username.isBlank()) ? username : "finview.bk@gmail.com";
-            helper.setFrom(fromSender, "FinView Security Gateway");
-            helper.setTo(toEmail);
-            helper.setSubject("FinView Security - Your 2FA Verification Token [" + otpCode + "]");
-
             String htmlBody = """
                 <!DOCTYPE html>
                 <html>
@@ -129,6 +122,18 @@ public class FinviewEmailService {
                 </html>
                 """.formatted(toEmail, otpCode);
 
+            if (resendApiKey != null && !resendApiKey.isBlank()) {
+                return sendViaResend(toEmail, "FinView Security - Your 2FA Verification Token [" + otpCode + "]", htmlBody);
+            }
+
+            JavaMailSender sender = getActiveSender();
+            MimeMessage message = sender.createMimeMessage();
+            MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
+
+            String fromSender = (username != null && !username.isBlank()) ? username : "finview.bk@gmail.com";
+            helper.setFrom(fromSender, "FinView Security Gateway");
+            helper.setTo(toEmail);
+            helper.setSubject("FinView Security - Your 2FA Verification Token [" + otpCode + "]");
             helper.setText(htmlBody, true);
             sender.send(message);
             log.info("Live OTP email successfully dispatched via Gmail SMTP to {}", toEmail);
@@ -195,19 +200,15 @@ public class FinviewEmailService {
 
     private boolean sendViaResend(String toEmail, String subject, String htmlBody) {
         try {
-            String escapedHtml = htmlBody
-                    .replace("\\", "\\\\")
-                    .replace("\"", "\\\"")
-                    .replace("\r", "")
-                    .replace("\n", "\\n");
-            String json = """
-                {"from":"%s","to":["%s"],"subject":"%s","html":"%s"}
-                """.formatted(
-                    resendFrom != null && !resendFrom.isBlank() ? resendFrom : "FinView Security <onboarding@resend.dev>",
-                    toEmail,
-                    subject,
-                    escapedHtml
-            ).trim();
+            String from = (resendFrom != null && !resendFrom.isBlank())
+                    ? resendFrom
+                    : "FinView Security <onboarding@resend.dev>";
+            String json = new ObjectMapper().writeValueAsString(Map.of(
+                    "from", from,
+                    "to", new String[]{toEmail},
+                    "subject", subject,
+                    "html", htmlBody
+            ));
 
             HttpClient client = HttpClient.newBuilder()
                     .connectTimeout(Duration.ofSeconds(5))

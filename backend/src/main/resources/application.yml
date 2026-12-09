@@ -24,6 +24,9 @@ spring:
             required: true
           ssl:
             protocols: TLSv1.2 TLSv1.3
+          connectiontimeout: 5000
+          timeout: 5000
+          writetimeout: 5000
 
 finview:
   jwt:
