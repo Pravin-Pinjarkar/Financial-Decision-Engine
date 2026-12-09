@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import { Lock } from 'lucide-react';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
+import { usePageMeta } from '@/lib/usePageMeta';
 import { BankingLoader } from '@/components/BankingLoader';
 import type { FinviewRoleKey } from '@/types/finview';
 import LandingPage from '@/pages/LandingPage';
@@ -32,6 +33,11 @@ const OPERATIONAL_BANK_ROLES: FinviewRoleKey[] = [
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const { session } = useAuth();
+  usePageMeta({
+    title: 'FINVIEW – Workspace',
+    description: 'Authenticated FINVIEW financial decision intelligence workspace.',
+    noindex: true,
+  });
   if (!session) {
     return <Navigate to="/login" replace />;
   }
@@ -122,7 +128,12 @@ export default function App() {
       <BrowserRouter>
         <SessionExpiredOverlay />
         <Routes>
-          <Route path="/" element={<LandingPage />} />
+          <Route path="/" element={<LandingPage initialSection="home" />} />
+          <Route path="/overview" element={<LandingPage initialSection="overview" />} />
+          <Route path="/modules" element={<LandingPage initialSection="modules" />} />
+          <Route path="/architecture" element={<LandingPage initialSection="architecture" />} />
+          <Route path="/technology" element={<LandingPage initialSection="technology" />} />
+          <Route path="/team" element={<LandingPage initialSection="team" />} />
           <Route path="/login" element={<LoginPage initialMode="login" />} />
           <Route path="/register" element={<LoginPage initialMode="register" />} />
           <Route path="/forgot-password" element={<ForgotPasswordPage />} />

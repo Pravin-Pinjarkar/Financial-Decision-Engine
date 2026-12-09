@@ -16,11 +16,17 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { finviewApi } from '@/services/finviewApi';
+import { usePageMeta } from '@/lib/usePageMeta';
 
 type RecoveryStep = 'email' | 'otp' | 'reset' | 'done';
 
 export default function ForgotPasswordPage() {
   const navigate = useNavigate();
+  usePageMeta({
+    title: 'Password Recovery | FINVIEW',
+    description: 'Reset your FINVIEW account password securely via email OTP verification.',
+    noindex: true,
+  });
 
   const [step, setStep] = useState<RecoveryStep>('email');
   const [email, setEmail] = useState('');

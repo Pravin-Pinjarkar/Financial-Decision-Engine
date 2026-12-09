@@ -26,12 +26,18 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
+import { usePageMeta } from '@/lib/usePageMeta';
 import { finviewApi } from '@/services/finviewApi';
 import { FINVIEW_ROLES, type BankRecord, type FinviewRoleKey } from '@/types/finview';
 
 export default function LoginPage({ initialMode = 'login' }: { initialMode?: 'login' | 'register' }) {
   const { session, verifyOtp, verifyFace, register, loading } = useAuth();
   const navigate = useNavigate();
+  usePageMeta({
+    title: initialMode === 'register' ? 'Create Account | FINVIEW' : 'Sign In | FINVIEW',
+    description: 'Sign in or register for the FINVIEW Financial Decision Intelligence Platform.',
+    noindex: true,
+  });
 
   const [mode, setMode] = useState<'login' | 'register'>(initialMode);
   const [authStep, setAuthStep] = useState<'credentials' | 'two-factor'>('credentials');
