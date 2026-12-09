@@ -1,0 +1,542 @@
+@import "tailwindcss" source(none);
+@source "../";
+@import "tw-animate-css";
+
+@theme inline {
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-risk-low: var(--risk-low);
+  --color-risk-low-soft: var(--risk-low-soft);
+  --color-risk-medium: var(--risk-medium);
+  --color-risk-medium-soft: var(--risk-medium-soft);
+  --color-risk-high: var(--risk-high);
+  --color-risk-high-soft: var(--risk-high-soft);
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+:root {
+  --background: #F5F7FA;
+  --foreground: #0F172A;
+  --card: #FFFFFF;
+  --card-foreground: #0F172A;
+  --popover: #FFFFFF;
+  --popover-foreground: #0F172A;
+  --primary: #0F172A;
+  --primary-foreground: #FFFFFF;
+  --secondary: #B45309;
+  --secondary-foreground: #FFFFFF;
+  --muted: #F1F5F9;
+  --muted-foreground: #64748B;
+  --accent: #FEF3C7;
+  --accent-foreground: #9A4D1A;
+  --destructive: #DC2626;
+  --destructive-foreground: #FFFFFF;
+  --border: #E2E8F0;
+  --input: #CBD5E1;
+  --ring: #B45309;
+
+  --risk-low: #16A34A;
+  --risk-low-soft: #DCFCE7;
+  --risk-medium: #D97706;
+  --risk-medium-soft: #FEF3C7;
+  --risk-high: #DC2626;
+  --risk-high-soft: #FEE2E2;
+
+  --success: #16A34A;
+  --success-foreground: #14532D;
+  --warning: #D97706;
+  --warning-foreground: #78350F;
+  --info: #0284C7;
+  --info-foreground: #0C4A6E;
+  --navy: #0F172A;
+  --chart-1: #0F172A;
+  --chart-2: #B45309;
+  --chart-3: #16A34A;
+  --chart-4: #DC2626;
+
+  --sidebar: #0F172A;
+  --sidebar-foreground: #E2E8F0;
+  --sidebar-primary: #B45309;
+  --sidebar-primary-foreground: #FFFFFF;
+  --sidebar-accent: #1E293B;
+  --sidebar-accent-foreground: #FFFFFF;
+  --sidebar-border: #1E293B;
+}
+
+@layer base {
+  * {
+    border-color: var(--color-border);
+  }
+
+  body {
+    margin: 0;
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    background-color: var(--background);
+    color: var(--foreground);
+  }
+}
+
+.panel {
+  background: var(--card);
+  border: 1px solid var(--border);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 6px 20px rgba(15, 23, 42, 0.03);
+  border-radius: 10px;
+}
+
+.metric-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 1rem;
+}
+
+.section-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 1rem;
+}
+
+.page-enter {
+  animation: pageIn 0.25s ease-out;
+}
+
+@keyframes pageIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ════════════ 3D Banking Vault / Globe & Copper Animations ════════════ */
+.finview-3d-scene {
+  position: relative;
+  width: 112px;
+  height: 112px;
+  perspective: 900px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.finview-3d-orbit {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  transform-style: preserve-3d;
+}
+
+.finview-3d-orbit-outer {
+  border: 1.5px solid rgba(217, 155, 102, 0.55);
+  box-shadow: 0 0 18px rgba(180, 83, 9, 0.25);
+  animation: finviewOrbitX 7s linear infinite;
+}
+
+.finview-3d-orbit-inner {
+  inset: 12px;
+  border: 1.5px dashed rgba(253, 230, 138, 0.45);
+  animation: finviewOrbitY 5.5s linear infinite reverse;
+}
+
+.finview-3d-vault-core {
+  width: 58px;
+  height: 58px;
+  border-radius: 16px;
+  background: linear-gradient(145deg, #c27849 0%, #9a4d1a 100%);
+  border: 1px solid rgba(253, 230, 138, 0.35);
+  box-shadow: 0 12px 30px rgba(180, 83, 9, 0.45), inset 0 1px 1px rgba(255, 255, 255, 0.25);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: finviewVaultFloat 3.6s ease-in-out infinite;
+}
+
+.finview-3d-mini-vault {
+  position: relative;
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  perspective: 400px;
+}
+
+.finview-3d-mini-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  border: 1.5px solid rgba(180, 83, 9, 0.65);
+  border-top-color: #d99b66;
+  animation: finviewSpin3d 1.4s linear infinite;
+}
+
+.finview-loader-bar {
+  animation: finviewSlideBar 1.5s ease-in-out infinite;
+}
+
+.finview-login-globe {
+  position: relative;
+  width: 220px;
+  height: 220px;
+  perspective: 1100px;
+  transform-style: preserve-3d;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.finview-login-ring-1 {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  border: 1.5px solid rgba(217, 155, 102, 0.45);
+  box-shadow: 0 0 28px rgba(180, 83, 9, 0.22);
+  animation: finviewOrbitX 12s linear infinite;
+}
+
+.finview-login-ring-2 {
+  position: absolute;
+  inset: 22px;
+  border-radius: 9999px;
+  border: 1.5px dashed rgba(253, 230, 138, 0.32);
+  animation: finviewOrbitY 9s linear infinite reverse;
+}
+
+.finview-login-ring-3 {
+  position: absolute;
+  inset: 44px;
+  border-radius: 9999px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  animation: finviewOrbitZ 14s linear infinite;
+}
+
+.finview-login-core {
+  width: 82px;
+  height: 82px;
+  border-radius: 22px;
+  background: linear-gradient(145deg, #c27849 0%, #9a4d1a 100%);
+  border: 1px solid rgba(253, 230, 138, 0.35);
+  box-shadow: 0 20px 44px rgba(180, 83, 9, 0.45), inset 0 1px 2px rgba(255, 255, 255, 0.25);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: finviewVaultFloat 4.2s ease-in-out infinite;
+}
+
+@keyframes finviewOrbitX {
+  0% { transform: rotateX(62deg) rotateZ(0deg); }
+  100% { transform: rotateX(62deg) rotateZ(360deg); }
+}
+
+@keyframes finviewOrbitY {
+  0% { transform: rotateY(58deg) rotateX(20deg) rotateZ(0deg); }
+  100% { transform: rotateY(58deg) rotateX(20deg) rotateZ(360deg); }
+}
+
+@keyframes finviewOrbitZ {
+  0% { transform: rotateX(35deg) rotateY(-35deg) rotateZ(0deg); }
+  100% { transform: rotateX(35deg) rotateY(-35deg) rotateZ(360deg); }
+}
+
+@keyframes finviewVaultFloat {
+  0%, 100% { transform: translateY(0px) rotateY(-6deg); }
+  50% { transform: translateY(-7px) rotateY(6deg); }
+}
+
+@keyframes finviewSpin3d {
+  0% { transform: rotateZ(0deg); }
+  100% { transform: rotateZ(360deg); }
+}
+
+@keyframes finviewSlideBar {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(220%); }
+}
+
+/* Advanced 3D Login Banking Visuals */
+.finview-3d-stage {
+  position: relative;
+  width: 300px;
+  height: 300px;
+  perspective: 1200px;
+  transform-style: preserve-3d;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.finview-glass-lattice {
+  position: absolute;
+  inset: 28px;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 35% 30%, rgba(217, 155, 102, 0.14), rgba(15, 23, 42, 0.4) 70%);
+  border: 1px solid rgba(217, 155, 102, 0.25);
+  box-shadow: inset 0 0 40px rgba(180, 83, 9, 0.18), 0 24px 60px rgba(2, 6, 23, 0.55);
+  backdrop-filter: blur(8px);
+}
+
+.finview-currency-orb {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  background: linear-gradient(145deg, rgba(30, 41, 59, 0.92), rgba(15, 23, 42, 0.96));
+  border: 1px solid rgba(217, 155, 102, 0.55);
+  box-shadow: 0 10px 24px rgba(2, 6, 23, 0.5), 0 0 16px rgba(180, 83, 9, 0.25);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 16px;
+  color: #fde68a;
+}
+
+.finview-currency-orb-inr {
+  top: 22px;
+  left: 18px;
+  animation: finviewFloatOrbA 5.2s ease-in-out infinite;
+}
+
+.finview-currency-orb-usd {
+  bottom: 26px;
+  right: 18px;
+  animation: finviewFloatOrbB 5.8s ease-in-out infinite;
+}
+
+.finview-shield-badge {
+  position: absolute;
+  top: 26px;
+  right: 24px;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: linear-gradient(145deg, #d99b66 0%, #9a4d1a 100%);
+  border: 1px solid rgba(253, 230, 138, 0.45);
+  box-shadow: 0 12px 26px rgba(180, 83, 9, 0.4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  animation: finviewFloatOrbB 6.2s ease-in-out infinite;
+}
+
+.finview-data-particle {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background: #fde68a;
+  box-shadow: 0 0 14px rgba(253, 230, 138, 0.9);
+}
+
+.finview-particle-1 {
+  top: 50%;
+  left: -4px;
+  animation: finviewPulseNode 2.8s ease-in-out infinite;
+}
+
+.finview-particle-2 {
+  bottom: 18%;
+  left: 22%;
+  width: 6px;
+  height: 6px;
+  background: #d99b66;
+  animation: finviewPulseNode 3.4s ease-in-out infinite 0.8s;
+}
+
+@keyframes finviewFloatOrbA {
+  0%, 100% { transform: translate3d(0, 0, 20px) rotateY(-8deg); }
+  50% { transform: translate3d(4px, -10px, 36px) rotateY(8deg); }
+}
+
+@keyframes finviewFloatOrbB {
+  0%, 100% { transform: translate3d(0, 0, 24px) rotateY(8deg); }
+  50% { transform: translate3d(-4px, 9px, 40px) rotateY(-8deg); }
+}
+
+@keyframes finviewPulseNode {
+  0%, 100% { opacity: 0.45; transform: scale(0.9); }
+  50% { opacity: 1; transform: scale(1.25); }
+}
+
+/* ═══════════════ PREMIUM 3D LANDING ANIMATIONS & EFFECTS ═══════════════ */
+.finview-hero-ambient {
+  background:
+    radial-gradient(circle at 18% 22%, rgba(184, 115, 51, 0.20), transparent 46%),
+    radial-gradient(circle at 82% 28%, rgba(214, 154, 101, 0.16), transparent 44%),
+    radial-gradient(circle at 55% 85%, rgba(30, 58, 138, 0.18), transparent 50%);
+  animation: finviewAmbientShift 14s ease-in-out infinite alternate;
+}
+
+@keyframes finviewAmbientShift {
+  0% { transform: translate3d(0, 0, 0) scale(1); }
+  100% { transform: translate3d(12px, -10px, 0) scale(1.04); }
+}
+
+.finview-nav-link {
+  position: relative;
+}
+.finview-nav-link::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: -4px;
+  width: 100%;
+  height: 2px;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, #B87333, #D69A65);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.finview-nav-link:hover::after {
+  transform: scaleX(1);
+}
+
+.finview-copper-btn {
+  transition: transform 220ms ease, box-shadow 220ms ease, filter 220ms ease;
+}
+.finview-copper-btn:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 12px 28px -6px rgba(184, 115, 51, 0.48), 0 0 0 1px rgba(214, 154, 101, 0.45);
+}
+
+.finview-tilt-card {
+  transition: transform 300ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 300ms ease, border-color 300ms ease;
+  transform-style: preserve-3d;
+}
+.finview-tilt-card:hover {
+  transform: perspective(900px) rotateX(2deg) rotateY(-2deg) translateY(-4px);
+  box-shadow: 0 20px 38px -12px rgba(16, 24, 39, 0.16), 0 0 0 1px rgba(184, 115, 51, 0.28);
+}
+
+.finview-3d-coin {
+  width: 68px;
+  height: 68px;
+  border-radius: 9999px;
+  background: linear-gradient(145deg, #FDE68A 0%, #D69A65 45%, #9A4D1A 100%);
+  border: 2px solid rgba(254, 243, 199, 0.65);
+  box-shadow: 0 14px 30px rgba(184, 115, 51, 0.45), inset 0 2px 6px rgba(255, 255, 255, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  font-size: 24px;
+  color: #101827;
+  transform-style: preserve-3d;
+  animation: finviewCoinSpin 7.5s ease-in-out infinite;
+}
+
+@keyframes finviewCoinSpin {
+  0%, 100% { transform: perspective(700px) rotateY(-18deg) translateY(0px); }
+  50% { transform: perspective(700px) rotateY(198deg) translateY(-8px); }
+}
+
+.finview-floating-card {
+  background: linear-gradient(135deg, rgba(23, 32, 51, 0.92), rgba(16, 24, 39, 0.96));
+  border: 1px solid rgba(214, 154, 101, 0.38);
+  box-shadow: 0 22px 44px -12px rgba(2, 6, 23, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(12px);
+  animation: finviewCardFloat 6.4s ease-in-out infinite;
+}
+
+@keyframes finviewCardFloat {
+  0%, 100% { transform: perspective(900px) rotateX(4deg) rotateY(-6deg) translateY(0px); }
+  50% { transform: perspective(900px) rotateX(-2deg) rotateY(4deg) translateY(-8px); }
+}
+
+.finview-chart-bar {
+  transform-origin: bottom;
+  animation: finviewBarPulse 3.6s ease-in-out infinite;
+}
+.finview-chart-bar-2 { animation-delay: 0.4s; }
+.finview-chart-bar-3 { animation-delay: 0.8s; }
+.finview-chart-bar-4 { animation-delay: 1.2s; }
+.finview-chart-bar-5 { animation-delay: 1.6s; }
+
+@keyframes finviewBarPulse {
+  0%, 100% { transform: scaleY(0.86); opacity: 0.85; }
+  50% { transform: scaleY(1.06); opacity: 1; }
+}
+
+.finview-currency-float-eur {
+  animation: finviewFloatOrbA 6.0s ease-in-out infinite 0.5s;
+}
+.finview-currency-float-gbp {
+  animation: finviewFloatOrbB 6.6s ease-in-out infinite 0.9s;
+}
+
+.finview-reveal {
+  opacity: 0;
+  transform: translateY(18px);
+  transition: opacity 550ms cubic-bezier(0.22, 1, 0.36, 1), transform 550ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.finview-reveal.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .finview-3d-orbit-outer,
+  .finview-3d-orbit-inner,
+  .finview-3d-vault-core,
+  .finview-3d-mini-ring,
+  .finview-loader-bar,
+  .finview-login-ring-1,
+  .finview-login-ring-2,
+  .finview-login-ring-3,
+  .finview-login-core,
+  .finview-currency-orb-inr,
+  .finview-currency-orb-usd,
+  .finview-shield-badge,
+  .finview-particle-1,
+  .finview-particle-2,
+  .finview-hero-ambient,
+  .finview-3d-coin,
+  .finview-floating-card,
+  .finview-chart-bar,
+  .finview-currency-float-eur,
+  .finview-currency-float-gbp {
+    animation: none !important;
+  }
+  .finview-reveal {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+  .finview-tilt-card:hover,
+  .finview-copper-btn:hover {
+    transform: none !important;
+  }
+}
