@@ -29,7 +29,9 @@ import { Modal } from "./common/Modal";
 
 import { cbFetch as fetch } from "../cbFetch";
 
-const API_BASE_URL = "/api/cross-border";
+import { apiUrl } from "@/lib/apiConfig";
+
+const API_BASE_URL = apiUrl("/api/cross-border");
 
 export function SettingsView({ providerStatus, onClearLedger, onRefreshStatus }) {
   // Navigation tabs: profile | general | corridor | fx | routing | security | notifications | sandbox | system

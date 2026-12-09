@@ -1,6 +1,8 @@
 import { getAuthToken } from '@/services/finviewApi';
 
-const API_BASE_URL = '/api/v1/intent';
+import { apiUrl } from '@/lib/apiConfig';
+
+const API_BASE_URL = apiUrl('/api/v1/intent');
 
 function authHeaders(extra: Record<string, string> = {}): Record<string, string> {
   const token = getAuthToken();

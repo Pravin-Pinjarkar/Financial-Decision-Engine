@@ -10,7 +10,9 @@ import { TransactionHistoryView } from "./components/TransactionHistoryView";
 import { SettingsView } from "./components/SettingsView";
 import RecommendationsPage from "@/pages/RecommendationsPage";
 
-const API_BASE_URL = "/api/cross-border";
+import { apiUrl } from "@/lib/apiConfig";
+
+const API_BASE_URL = apiUrl("/api/cross-border");
 
 export default function CrossBorderDashboard() {
   const { session } = useAuth();

@@ -23,7 +23,9 @@ import { Modal } from "./common/Modal";
 
 import { cbFetch as fetch } from "../cbFetch";
 
-const API_BASE_URL = "/api/cross-border";
+import { apiUrl } from "@/lib/apiConfig";
+
+const API_BASE_URL = apiUrl("/api/cross-border");
 
 export function RiskManagementView({
   risks = [],

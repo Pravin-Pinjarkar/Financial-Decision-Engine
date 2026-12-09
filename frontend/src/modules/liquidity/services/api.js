@@ -1,8 +1,9 @@
 import axios from 'axios';
+import { apiUrl } from '@/lib/apiConfig';
 import { getAuthToken } from '@/services/finviewApi';
 
 const api = axios.create({
-  baseURL: '/api',
+  baseURL: apiUrl('/api'),
   headers: {
     'Content-Type': 'application/json',
   },

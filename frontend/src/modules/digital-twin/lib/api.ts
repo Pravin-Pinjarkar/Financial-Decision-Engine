@@ -1,6 +1,8 @@
 import { getStoredSession } from '@/services/finviewApi';
 
-export const API_BASE = '/api';
+import { apiUrl } from '@/lib/apiConfig';
+
+export const API_BASE = apiUrl('/api');
 
 export type AuthUser = {
   token?: string;

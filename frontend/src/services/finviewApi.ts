@@ -1,3 +1,4 @@
+import { apiUrl } from '@/lib/apiConfig';
 import type {
   AlertRecord,
   ApprovalRecord,
@@ -57,7 +58,7 @@ export async function apiRequest<T = any>(
     headers.set('Content-Type', 'application/json');
   }
 
-  const response = await fetch(url, {
+  const response = await fetch(apiUrl(url), {
     ...options,
     headers,
   });

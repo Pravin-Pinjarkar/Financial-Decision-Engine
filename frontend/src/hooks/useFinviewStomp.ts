@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Client } from '@stomp/stompjs';
 import SockJS from 'sockjs-client';
+import { wsUrl } from '@/lib/apiConfig';
 import type { AlertRecord } from '@/types/finview';
 
 export function useFinviewStomp(
@@ -16,7 +17,7 @@ export function useFinviewStomp(
     }
 
     const client = new Client({
-      webSocketFactory: () => new SockJS('/ws'),
+      webSocketFactory: () => new SockJS(wsUrl('/ws')),
       reconnectDelay: 5000,
       debug: () => {},
       onConnect: () => {
