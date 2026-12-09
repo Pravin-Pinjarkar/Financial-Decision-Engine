@@ -31,3 +31,7 @@ Thumbs.db
 .idea/
 .vscode/
 *.iml
+
+# Nested clone directories
+Financial-Decision-Engine/
+Finview/
