@@ -10,6 +10,11 @@ import org.springframework.mail.javamail.JavaMailSenderImpl;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
 
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Properties;
 
@@ -32,6 +37,12 @@ public class FinviewEmailService {
     @Value("${spring.mail.password:sanqsklqiewfdsgj}")
     private String password;
 
+    @Value("${RESEND_API_KEY:}")
+    private String resendApiKey;
+
+    @Value("${RESEND_FROM:FinView Security <onboarding@resend.dev>}")
+    private String resendFrom;
+
     public FinviewEmailService(@Autowired(required = false) JavaMailSender injectedMailSender) {
         this.injectedMailSender = injectedMailSender;
     }
@@ -52,6 +63,9 @@ public class FinviewEmailService {
         props.put("mail.smtp.starttls.enable", "true");
         props.put("mail.smtp.starttls.required", "true");
         props.put("mail.smtp.ssl.protocols", "TLSv1.2 TLSv1.3");
+        props.put("mail.smtp.connectiontimeout", "5000");
+        props.put("mail.smtp.timeout", "5000");
+        props.put("mail.smtp.writetimeout", "5000");
         return impl;
     }
 
@@ -128,14 +142,6 @@ public class FinviewEmailService {
     public boolean sendPasswordResetOtpEmail(String toEmail, String otpCode) {
         log.info("Dispatching Password Reset OTP email to {} (code generated)", toEmail);
         try {
-            JavaMailSender sender = getActiveSender();
-            MimeMessage message = sender.createMimeMessage();
-            MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
-            String fromSender = (username != null && !username.isBlank()) ? username : "finview.bk@gmail.com";
-            helper.setFrom(fromSender, "FinView Security Gateway");
-            helper.setTo(toEmail);
-            helper.setSubject("FinView Security: Password Reset Verification Code");
-
             String htmlBody = """
                 <!DOCTYPE html>
                 <html>
@@ -166,12 +172,62 @@ public class FinviewEmailService {
                 </html>
                 """.formatted(toEmail, otpCode);
 
+            if (resendApiKey != null && !resendApiKey.isBlank()) {
+                return sendViaResend(toEmail, "FinView Security: Password Reset Verification Code", htmlBody);
+            }
+
+            JavaMailSender sender = getActiveSender();
+            MimeMessage message = sender.createMimeMessage();
+            MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
+            String fromSender = (username != null && !username.isBlank()) ? username : "finview.bk@gmail.com";
+            helper.setFrom(fromSender, "FinView Security Gateway");
+            helper.setTo(toEmail);
+            helper.setSubject("FinView Security: Password Reset Verification Code");
             helper.setText(htmlBody, true);
             sender.send(message);
-            log.info("Password Reset OTP email successfully dispatched via Gmail SMTP to {}", toEmail);
+            log.info("Password Reset OTP email successfully dispatched via SMTP to {}", toEmail);
             return true;
         } catch (Exception ex) {
-            log.warn("Could not dispatch Password Reset SMTP email to {}: {}", toEmail, ex.getMessage());
+            log.error("Could not dispatch Password Reset email to {}: {}", toEmail, ex.getMessage(), ex);
+            return false;
+        }
+    }
+
+    private boolean sendViaResend(String toEmail, String subject, String htmlBody) {
+        try {
+            String escapedHtml = htmlBody
+                    .replace("\\", "\\\\")
+                    .replace("\"", "\\\"")
+                    .replace("\r", "")
+                    .replace("\n", "\\n");
+            String json = """
+                {"from":"%s","to":["%s"],"subject":"%s","html":"%s"}
+                """.formatted(
+                    resendFrom != null && !resendFrom.isBlank() ? resendFrom : "FinView Security <onboarding@resend.dev>",
+                    toEmail,
+                    subject,
+                    escapedHtml
+            ).trim();
+
+            HttpClient client = HttpClient.newBuilder()
+                    .connectTimeout(Duration.ofSeconds(5))
+                    .build();
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(URI.create("https://api.resend.com/emails"))
+                    .timeout(Duration.ofSeconds(10))
+                    .header("Authorization", "Bearer " + resendApiKey.trim())
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(json))
+                    .build();
+            HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() >= 200 && response.statusCode() < 300) {
+                log.info("Password Reset OTP email dispatched via Resend HTTPS API to {}", toEmail);
+                return true;
+            }
+            log.error("Resend API returned HTTP {} for {}: {}", response.statusCode(), toEmail, response.body());
+            return false;
+        } catch (Exception ex) {
+            log.error("Resend HTTPS email dispatch failed for {}: {}", toEmail, ex.getMessage(), ex);
             return false;
         }
     }

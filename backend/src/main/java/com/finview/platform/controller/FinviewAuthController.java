@@ -82,6 +82,9 @@ public class FinviewAuthController {
         } catch (AccessDeniedException ex) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN)
                     .body(Map.of("error", "Forbidden", "message", ex.getMessage()));
+        } catch (IllegalStateException ex) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .body(Map.of("error", "Email Delivery Unavailable", "message", ex.getMessage()));
         } catch (Exception ex) {
             return ResponseEntity.badRequest()
                     .body(Map.of("error", "Bad Request", "message", ex.getMessage()));
@@ -99,6 +102,9 @@ public class FinviewAuthController {
         } catch (AccessDeniedException ex) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN)
                     .body(Map.of("error", "Forbidden", "message", ex.getMessage()));
+        } catch (IllegalStateException ex) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .body(Map.of("error", "Email Delivery Unavailable", "message", ex.getMessage()));
         } catch (Exception ex) {
             return ResponseEntity.badRequest()
                     .body(Map.of("error", "Bad Request", "message", ex.getMessage()));
@@ -141,6 +147,9 @@ public class FinviewAuthController {
         } catch (AccessDeniedException ex) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN)
                     .body(Map.of("error", "Forbidden", "message", ex.getMessage()));
+        } catch (IllegalStateException ex) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .body(Map.of("error", "Email Delivery Unavailable", "message", ex.getMessage()));
         } catch (Exception ex) {
             return ResponseEntity.badRequest()
                     .body(Map.of("error", "Bad Request", "message", ex.getMessage()));
@@ -176,6 +185,9 @@ public class FinviewAuthController {
         } catch (AccessDeniedException ex) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN)
                     .body(Map.of("error", "Forbidden", "message", ex.getMessage()));
+        } catch (IllegalStateException ex) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .body(Map.of("error", "Email Delivery Unavailable", "message", ex.getMessage()));
         } catch (Exception ex) {
             return ResponseEntity.badRequest()
                     .body(Map.of("error", "Bad Request", "message", ex.getMessage()));

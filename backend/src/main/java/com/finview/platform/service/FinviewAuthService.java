@@ -626,7 +626,16 @@ public class FinviewAuthService {
         user.setResetTokenExpiresAt(null);
         userRepo.save(user);
 
-        emailService.sendPasswordResetOtpEmail(user.getEmail(), otp);
+        boolean dispatched = emailService.sendPasswordResetOtpEmail(user.getEmail(), otp);
+        if (!dispatched) {
+            user.setResetOtpHash(null);
+            user.setResetOtpExpiresAt(null);
+            user.setResetOtpAttempts(0);
+            user.setResetOtpSentAt(null);
+            userRepo.save(user);
+            throw new IllegalStateException(
+                    "Unable to deliver verification email at this time. Please verify SMTP/RESEND_API_KEY configuration on the server.");
+        }
         if (auditService != null) {
             auditService.recordForBank(
                     user.getBankId() != null ? user.getBankId() : BankContext.SYSTEM_BANK_ID,

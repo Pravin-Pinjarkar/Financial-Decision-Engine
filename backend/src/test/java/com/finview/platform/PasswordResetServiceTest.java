@@ -71,6 +71,18 @@ class PasswordResetServiceTest {
     }
 
     @Test
+    void sendOtpThrowsAndClearsCooldownWhenEmailDeliveryFails() {
+        when(userRepo.findByEmailIgnoreCase("customer@finview.test")).thenReturn(Optional.of(testUser));
+        when(userRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(emailService.sendPasswordResetOtpEmail(anyString(), anyString())).thenReturn(false);
+
+        assertThrows(IllegalStateException.class,
+                () -> authService.sendPasswordResetOtp("customer@finview.test"));
+        assertNull(testUser.getResetOtpHash());
+        assertNull(testUser.getResetOtpSentAt());
+    }
+
+    @Test
     void sendOtpEnforcesCooldownAndHashesOtp() {
         when(userRepo.findByEmailIgnoreCase("customer@finview.test")).thenReturn(Optional.of(testUser));
         when(userRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
