@@ -188,6 +188,9 @@ public class FinviewAuthController {
                     ? forwarded.split(",")[0].trim()
                     : (httpRequest != null ? httpRequest.getRemoteAddr() : null);
             return ResponseEntity.ok(authService.forgotPassword(request != null ? request.email() : null, clientIp));
+        } catch (FinviewAuthService.UserNotFoundException ex) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(Map.of("error", "Not Found", "correlationId", corrId, "message", ex.getMessage()));
         } catch (FinviewAuthService.TooManyRequestsException ex) {
             return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
                     .body(Map.of("error", "Too Many Requests", "correlationId", corrId, "message", ex.getMessage()));
@@ -217,9 +220,18 @@ public class FinviewAuthController {
     }
 
     @PostMapping("/reset-password")
-    public ResponseEntity<?> resetPassword(@RequestBody FinviewAuthService.ResetPasswordRequest request) {
+    public ResponseEntity<?> resetPassword(@RequestBody FinviewAuthService.ResetPasswordUnifiedRequest request) {
         try {
-            return ResponseEntity.ok(authService.resetPassword(request));
+            if (request != null && request.resetToken() != null && !request.resetToken().isBlank()) {
+                return ResponseEntity.ok(authService.confirmPasswordReset(
+                        new FinviewAuthService.PasswordResetConfirmRequest(
+                                request.email(), request.resetToken(), request.newPassword(), request.confirmPassword())));
+            }
+            return ResponseEntity.ok(authService.resetPassword(
+                    new FinviewAuthService.ResetPasswordRequest(
+                            request != null ? request.email() : null,
+                            request != null ? request.otp() : null,
+                            request != null ? request.newPassword() : null)));
         } catch (FinviewAuthService.TooManyRequestsException ex) {
             return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
                     .body(Map.of("error", "Too Many Requests", "message", ex.getMessage()));
@@ -232,10 +244,18 @@ public class FinviewAuthController {
         }
     }
 
+    @PostMapping("/verify-reset-otp")
+    public ResponseEntity<?> verifyResetOtp(@RequestBody FinviewAuthService.PasswordResetVerifyRequest request) {
+        return verifyPasswordResetOtp(request);
+    }
+
     @PostMapping("/password-reset/send-otp")
     public ResponseEntity<?> sendPasswordResetOtp(@RequestBody FinviewAuthService.PasswordResetSendRequest request) {
         try {
             return ResponseEntity.ok(authService.sendPasswordResetOtp(request != null ? request.email() : null));
+        } catch (FinviewAuthService.UserNotFoundException ex) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(Map.of("error", "Not Found", "message", ex.getMessage()));
         } catch (FinviewAuthService.TooManyRequestsException ex) {
             return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
                     .body(Map.of("error", "Too Many Requests", "message", ex.getMessage()));

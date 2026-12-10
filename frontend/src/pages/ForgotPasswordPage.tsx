@@ -92,7 +92,7 @@ export default function ForgotPasswordPage() {
     }
     setBusy(true);
     try {
-      const res = await finviewApi.sendPasswordResetOtp(trimmed);
+      const res = await finviewApi.forgotPassword(trimmed);
       setInfo(res.message);
       setResendCooldown(res.resendCooldownSeconds || 60);
       setOtpDigits(['', '', '', '', '', '']);
@@ -251,7 +251,12 @@ export default function ForgotPasswordPage() {
               </h1>
               <p className="text-xs text-slate-500">
                 {step === 'email' && 'Enter your registered email to receive a 6-digit verification code.'}
-                {step === 'otp' && `Enter the 6-digit code sent to ${email}`}
+                {step === 'otp' && (() => {
+                  const trimmed = email.trim();
+                  const at = trimmed.indexOf('@');
+                  const masked = at > 1 ? `${trimmed[0]}***${trimmed.slice(at)}` : trimmed;
+                  return `Enter the 6-digit code sent to ${masked}`;
+                })()}
                 {step === 'reset' && 'Choose a strong password to secure your FinView account.'}
                 {step === 'done' && 'Redirecting you to the Sign In page...'}
               </p>

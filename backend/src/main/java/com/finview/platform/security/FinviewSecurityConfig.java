@@ -86,7 +86,7 @@ public class FinviewSecurityConfig {
                                 "/api/health", "/api/finview/health", "/api/cross-border/health",
                                 "/api/auth/login", "/api/auth/register", "/api/auth/banks",
                                 "/api/auth/otp/**", "/api/auth/face/**",
-                                "/api/auth/forgot-password", "/api/auth/reset-password",
+                                "/api/auth/forgot-password", "/api/auth/verify-reset-otp", "/api/auth/reset-password",
                                 "/api/auth/password-reset/**",
                                 "/api/digital-twin/auth/**"
                         ).permitAll()

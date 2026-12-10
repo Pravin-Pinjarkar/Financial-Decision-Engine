@@ -52,6 +52,7 @@ export async function apiRequest<T = any>(
     url.includes('/api/auth/otp') ||
     url.includes('/api/auth/face') ||
     url.includes('/api/auth/forgot-password') ||
+    url.includes('/api/auth/verify-reset-otp') ||
     url.includes('/api/auth/reset-password') ||
     url.includes('/api/auth/password-reset');
   const token = isPublicAuthEndpoint ? null : getAuthToken();
@@ -78,6 +79,7 @@ export async function apiRequest<T = any>(
     url.includes('/api/auth/otp') ||
     url.includes('/api/auth/face') ||
     url.includes('/api/auth/forgot-password') ||
+    url.includes('/api/auth/verify-reset-otp') ||
     url.includes('/api/auth/reset-password') ||
     url.includes('/api/auth/password-reset');
   if (response.status === 401 && !isAuthEndpoint) {
@@ -279,7 +281,7 @@ export const finviewApi = {
 
   verifyPasswordResetOtp: (email: string, otp: string) =>
     apiRequest<{ verified: boolean; message: string; resetToken: string }>(
-      '/api/auth/password-reset/verify-otp',
+      '/api/auth/verify-reset-otp',
       {
         method: 'POST',
         body: JSON.stringify({ email, otp }),
@@ -293,7 +295,7 @@ export const finviewApi = {
     confirmPassword: string;
   }) =>
     apiRequest<{ success: boolean; message: string }>(
-      '/api/auth/password-reset/confirm',
+      '/api/auth/reset-password',
       {
         method: 'POST',
         body: JSON.stringify(payload),

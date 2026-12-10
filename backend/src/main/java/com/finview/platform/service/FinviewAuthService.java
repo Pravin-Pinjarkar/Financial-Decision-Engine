@@ -606,9 +606,14 @@ public class FinviewAuthService {
     public record PasswordResetVerifyResponse(boolean verified, String message, String resetToken) {}
     public record PasswordResetConfirmRequest(String email, String resetToken, String newPassword, String confirmPassword) {}
     public record ResetPasswordRequest(String email, String otp, String newPassword) {}
+    public record ResetPasswordUnifiedRequest(String email, String otp, String resetToken, String newPassword, String confirmPassword) {}
 
     public static class TooManyRequestsException extends RuntimeException {
         public TooManyRequestsException(String message) { super(message); }
+    }
+
+    public static class UserNotFoundException extends RuntimeException {
+        public UserNotFoundException(String message) { super(message); }
     }
 
     private void enforceResetRateLimit(String key, int maxRequests, long windowSeconds) {
@@ -642,15 +647,17 @@ public class FinviewAuthService {
             corrId = UUID.randomUUID().toString().substring(0, 8);
             org.slf4j.MDC.put("correlationId", corrId);
         }
-        String genericMessage = "If an account is registered with that email, a 6-digit verification code has been sent.";
         Optional<FinviewUserDocument> optUser = userRepo.findByEmailIgnoreCase(email);
-        boolean activeFound = optUser.isPresent() && optUser.get().isActive();
-        log.info("[AuthFlow] USER_LOOKUP_COMPLETED correlationId={} activeUserFound={}", corrId, activeFound);
-        if (!activeFound) {
-            return new PasswordResetSendResponse(true, genericMessage, 60, 600);
+        boolean found = optUser.isPresent();
+        log.info("[AuthFlow] USER_LOOKUP_COMPLETED correlationId={} found={}", corrId, found);
+        if (!found) {
+            throw new UserNotFoundException("User not found with this email");
         }
 
         FinviewUserDocument user = optUser.get();
+        if (!user.isActive()) {
+            throw new AccessDeniedException("This account is currently deactivated. Contact your institution administrator.");
+        }
         Instant now = Instant.now();
         if (user.getResetOtpSentAt() != null && user.getResetOtpSentAt().plus(60, ChronoUnit.SECONDS).isAfter(now)) {
             long waitSec = ChronoUnit.SECONDS.between(now, user.getResetOtpSentAt().plus(60, ChronoUnit.SECONDS));
@@ -659,13 +666,13 @@ public class FinviewAuthService {
 
         String otp = String.format("%06d", secureRandom.nextInt(1_000_000));
         user.setResetOtpHash(passwordEncoder.encode(otp));
-        user.setResetOtpExpiresAt(now.plus(10, ChronoUnit.MINUTES));
+        user.setResetOtpExpiresAt(now.plus(5, ChronoUnit.MINUTES));
         user.setResetOtpAttempts(0);
         user.setResetOtpSentAt(now);
         user.setResetTokenHash(null);
         user.setResetTokenExpiresAt(null);
         userRepo.save(user);
-        log.info("[AuthFlow] OTP_GENERATED correlationId={} expiresInSeconds=600", corrId);
+        log.info("[AuthFlow] OTP_GENERATED correlationId={} expiresInSeconds=300", corrId);
 
         boolean dispatched = emailService.sendPasswordResetOtpEmail(user.getEmail(), otp);
         if (!dispatched) {
@@ -690,7 +697,8 @@ public class FinviewAuthService {
                     Map.of("email", user.getEmail())
             );
         }
-        return new PasswordResetSendResponse(true, genericMessage, 60, 600);
+        return new PasswordResetSendResponse(true,
+                "A 6-digit verification code has been sent to your registered email.", 60, 300);
     }
 
     public Map<String, Object> resetPassword(ResetPasswordRequest req) {
@@ -797,7 +805,7 @@ public class FinviewAuthService {
             }
             return Map.of(
                     "success", true,
-                    "message", "Your password has been reset successfully. Please sign in with your new password."
+                    "message", "Password reset successfully. Please sign in."
             );
         }
     }
@@ -808,7 +816,7 @@ public class FinviewAuthService {
         }
         String email = rawEmail.trim().toLowerCase();
         FinviewUserDocument user = userRepo.findByEmailIgnoreCase(email)
-                .orElseThrow(() -> new IllegalArgumentException("No registered account found for " + email + "."));
+                .orElseThrow(() -> new UserNotFoundException("User not found with this email"));
 
         if (!user.isActive()) {
             throw new AccessDeniedException("This account is currently deactivated. Contact your institution administrator.");
@@ -820,16 +828,16 @@ public class FinviewAuthService {
             throw new TooManyRequestsException("Please wait " + Math.max(1, waitSec) + " seconds before requesting another code.");
         }
 
-        String otp = String.format("%06d", secureRandom.nextInt(1_000_000));
-        user.setResetOtpHash(passwordEncoder.encode(otp));
-        user.setResetOtpExpiresAt(now.plus(10, ChronoUnit.MINUTES));
+        String otp2 = String.format("%06d", secureRandom.nextInt(1_000_000));
+        user.setResetOtpHash(passwordEncoder.encode(otp2));
+        user.setResetOtpExpiresAt(now.plus(5, ChronoUnit.MINUTES));
         user.setResetOtpAttempts(0);
         user.setResetOtpSentAt(now);
         user.setResetTokenHash(null);
         user.setResetTokenExpiresAt(null);
         userRepo.save(user);
 
-        boolean dispatched = emailService.sendPasswordResetOtpEmail(user.getEmail(), otp);
+        boolean dispatched = emailService.sendPasswordResetOtpEmail(user.getEmail(), otp2);
         if (!dispatched) {
             user.setResetOtpHash(null);
             user.setResetOtpExpiresAt(null);
@@ -853,8 +861,8 @@ public class FinviewAuthService {
             );
         }
         return new PasswordResetSendResponse(true,
-                "A 6-digit verification code has been sent to " + user.getEmail() + ".",
-                60, 600);
+                "A 6-digit verification code has been sent to your registered email.",
+                60, 300);
     }
 
     public PasswordResetVerifyResponse verifyPasswordResetOtp(PasswordResetVerifyRequest req) {
@@ -985,7 +993,7 @@ public class FinviewAuthService {
         }
         return Map.of(
                 "success", true,
-                "message", "Your password has been reset successfully. Please sign in with your new password."
+                "message", "Password reset successfully. Please sign in."
         );
     }
 

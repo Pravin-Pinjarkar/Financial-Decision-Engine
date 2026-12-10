@@ -37,11 +37,15 @@ public class FinviewJwtAuthenticationFilter extends OncePerRequestFilter {
                 || path.equals("/api/auth/register")
                 || path.equals("/api/auth/banks")
                 || path.equals("/api/auth/forgot-password")
+                || path.equals("/api/auth/verify-reset-otp")
                 || path.equals("/api/auth/reset-password")
                 || path.startsWith("/api/auth/password-reset/")
                 || path.startsWith("/api/auth/otp/")
                 || path.startsWith("/api/auth/face/");
-        if (skip && (path.equals("/api/auth/forgot-password") || path.startsWith("/api/auth/password-reset/"))) {
+        if (skip && (path.equals("/api/auth/forgot-password")
+                || path.equals("/api/auth/verify-reset-otp")
+                || path.equals("/api/auth/reset-password")
+                || path.startsWith("/api/auth/password-reset/"))) {
             String corrId = request.getHeader("X-Correlation-ID");
             if (corrId == null || corrId.isBlank()) {
                 corrId = java.util.UUID.randomUUID().toString().substring(0, 8);
