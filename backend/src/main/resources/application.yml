@@ -90,5 +90,4 @@ risk:
     multiplier: 3.0
     high-multiplier: 5.0
     minimum-history-count: 1
-    new-customer-review-threshold-inr: 250000
 

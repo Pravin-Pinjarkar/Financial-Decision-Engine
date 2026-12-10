@@ -295,7 +295,17 @@ public class RiskManagementService {
             return new RiskEvaluationResult(false, "BLOCK", sanctionRisk, triggered);
         }
 
-        // ── Rule 3: LRS Regulatory High-Value Cap (> configurable threshold, default INR 1,000,000) ──
+        // ── Rule 3: DB-Driven Historical Transaction Threshold (3x Historical Average) ──
+        PaymentRiskAssessmentEntity behavioralRisk = evaluateBehavioralAndRouteFactors(
+                currentBankId, effectiveRef, req, "Compliance Review");
+        if (behavioralRisk != null && "HIGH".equalsIgnoreCase(behavioralRisk.getSeverity())) {
+            saveAssessmentIfNotDuplicate(behavioralRisk);
+            triggered.add(behavioralRisk);
+            emitComplianceAlert(currentBankId, effectiveRef, behavioralRisk.getRuleName(), behavioralRisk.getExplanation());
+            return new RiskEvaluationResult(false, behavioralRisk.getDecision(), behavioralRisk, triggered);
+        }
+
+        // ── Rule 4: LRS Regulatory High-Value Cap (> configurable threshold, default INR 1,000,000) ──
         if (req.amountInr() != null && req.amountInr().compareTo(lrsBlockThresholdInr) > 0) {
             String reason = "Payment amount (INR " + req.amountInr().toPlainString()
                     + ") exceeds straight-through automated limit of INR " + lrsBlockThresholdInr.toPlainString()
@@ -310,16 +320,6 @@ public class RiskManagementService {
             emitComplianceAlert(currentBankId, effectiveRef, "LRS High-Value Regulatory Cap", reason);
 
             return new RiskEvaluationResult(false, "BLOCK", highValRisk, triggered);
-        }
-
-        // ── Rule 4: Behavioral, 3x/5x Historical Amount & New-Customer Checks ──
-        PaymentRiskAssessmentEntity behavioralRisk = evaluateBehavioralAndRouteFactors(
-                currentBankId, effectiveRef, req, "Compliance Review");
-        if (behavioralRisk != null && "HIGH".equalsIgnoreCase(behavioralRisk.getSeverity())) {
-            saveAssessmentIfNotDuplicate(behavioralRisk);
-            triggered.add(behavioralRisk);
-            emitComplianceAlert(currentBankId, effectiveRef, behavioralRisk.getRuleName(), behavioralRisk.getExplanation());
-            return new RiskEvaluationResult(false, behavioralRisk.getDecision(), behavioralRisk, triggered);
         }
 
         // ── Rule 4b: Enhanced Due Diligence Review (> configurable threshold, default INR 750,000) ──
@@ -343,13 +343,10 @@ public class RiskManagementService {
         }
 
         // ── Rule 5: Automated Corridor Screening Pass ─────────────────────────────
-        // Baseline verification passes: audit record created and approved
         boolean hasSufficientHistory = eligibleHistory.size() >= minimumHistoryCount;
         String passExplanation = hasSufficientHistory
                 ? "Automated corridor screening passed. Route, recipient institution, and payment threshold verified within customer's 3x historical baseline."
-                : "New Customer – No Previous Transaction History. Amount is within new-customer straight-through limit (INR "
-                        + newCustomerReviewThresholdInr.toPlainString()
-                        + "). Mandatory beneficiary, KYC, sanctions, destination, and regulatory checks passed.";
+                : "INSUFFICIENT_HISTORY: No previous completed transactions found for this customer. Mandatory KYC, sanctions, destination, and regulatory checks passed.";
 
         PaymentRiskAssessmentEntity passRisk = buildRiskEntity(
                 currentBankId, effectiveRef, resolvedCustomerId,
@@ -573,7 +570,7 @@ public class RiskManagementService {
 
     private String resolveCustomerId(String senderName) {
         var principal = BankContext.getCurrentPrincipal();
-        if (principal != null) {
+        if (principal != null && principal.isCustomer()) {
             if (principal.getLinkedCustomerId() != null && !principal.getLinkedCustomerId().isBlank()) {
                 return principal.getLinkedCustomerId().trim();
             }
@@ -586,6 +583,9 @@ public class RiskManagementService {
         }
         if (senderName != null && !senderName.isBlank()) {
             return senderName.trim();
+        }
+        if (principal != null && principal.getUserId() != null && !principal.getUserId().isBlank()) {
+            return principal.getUserId().trim();
         }
         return "CUST-CORP";
     }
@@ -712,7 +712,7 @@ public class RiskManagementService {
         entity.setAppliedMultiplier(unusualAmountMultiplier);
         entity.setCalculatedThreshold(threshold);
         if (entity.getBaselineType() == null) {
-            entity.setBaselineType(count > 0 ? "HISTORICAL_BASELINE" : "NEW_CUSTOMER_BASELINE");
+            entity.setBaselineType(count > 0 ? "HISTORICAL_BASELINE" : "INSUFFICIENT_HISTORY");
         }
     }
 
@@ -754,20 +754,16 @@ public class RiskManagementService {
                 : null;
         BigDecimal threshold = count > 0
                 ? avg.multiply(BigDecimal.valueOf(unusualAmountMultiplier)).setScale(2, RoundingMode.HALF_UP)
-                : ("RULE-NEW-CUSTOMER-HIGH-VALUE".equals(ruleId) ? newCustomerReviewThresholdInr : null);
-        BigDecimal highThreshold = count > 0
-                ? avg.multiply(BigDecimal.valueOf(highAmountMultiplier)).setScale(2, RoundingMode.HALF_UP)
                 : null;
+        BigDecimal highThreshold = threshold;
         boolean thresholdExceeded = count > 0 && threshold != null && currentAmount != null
                 && currentAmount.compareTo(threshold) > 0;
-        boolean highThresholdExceeded = count > 0 && highThreshold != null && currentAmount != null
-                && currentAmount.compareTo(highThreshold) > 0;
         String historicalRiskSeverity = count == 0
                 ? "LOW"
-                : (highThresholdExceeded ? "HIGH" : (thresholdExceeded ? "MEDIUM" : "LOW"));
+                : (thresholdExceeded ? "HIGH" : "LOW");
         String baselineType = count > 0
                 ? "HISTORICAL_BASELINE"
-                : "NEW_CUSTOMER_BASELINE";
+                : "INSUFFICIENT_HISTORY";
 
         String execStatus = "PENDING";
         String complianceDecision = "REVIEW";
@@ -812,77 +808,37 @@ public class RiskManagementService {
                 findEligibleCustomerHistory(bankId, ref, resolvedCustomerId, req.senderName());
 
         if (history.size() < minimumHistoryCount) {
-            if (req.amountInr().compareTo(newCustomerReviewThresholdInr) > 0) {
-                PaymentRiskAssessmentEntity newCustRisk = buildRiskEntity(
-                        bankId, ref, resolvedCustomerId, "RULE-NEW-CUSTOMER-HIGH-VALUE",
-                        "New Customer High-Value Policy",
-                        "MEDIUM", 55, "REVIEW", stage, "PRE_TRANSACTION", false, "UNDER_REVIEW",
-                        "New Customer – No Previous Transaction History. Payment of INR "
-                                + req.amountInr().toPlainString()
-                                + " exceeds configured new-customer review threshold (INR "
-                                + newCustomerReviewThresholdInr.toPlainString()
-                                + ") with 0 completed prior transactions.",
-                        req.amountInr());
-                newCustRisk.setBaselineType("NEW_CUSTOMER_BASELINE");
-                attachHistoricalSnapshot(newCustRisk, history);
-                newCustRisk.setCalculatedThreshold(newCustomerReviewThresholdInr);
-                newCustRisk.setRecommendedAction("Verify new-customer KYC, source of funds, and beneficiary before settlement.");
-                log.info("[RiskEngine] ref={} customerId={} historyCount=0 baselineType={} avg=null threshold={} amount={} rule={} severity={} decision={}",
-                        ref, resolvedCustomerId, newCustRisk.getBaselineType(), newCustomerReviewThresholdInr,
-                        req.amountInr(), newCustRisk.getRuleId(), newCustRisk.getSeverity(), newCustRisk.getDecision());
-                return newCustRisk;
-            }
+            // No eligible prior transactions: return null so Rule 5 issues PASS with INSUFFICIENT_HISTORY
+            // (never fabricate a historical average or apply a fixed 250,000 fallback threshold).
             return null;
         }
 
         if (!history.isEmpty()) {
-            // 1. Unusual Amount vs Customer History (5x HIGH and 3x MEDIUM multipliers)
+            // 1. DB-Driven Historical Risk Threshold = Historical Average * 3
             BigDecimal sum = history.stream()
                     .map(this::normalizeAmountToInr)
                     .reduce(BigDecimal.ZERO, BigDecimal::add);
             BigDecimal avg = sum.divide(BigDecimal.valueOf(history.size()), 2, RoundingMode.HALF_UP);
             BigDecimal threshold3x = avg.multiply(BigDecimal.valueOf(unusualAmountMultiplier))
                     .setScale(2, RoundingMode.HALF_UP);
-            BigDecimal threshold5x = avg.multiply(BigDecimal.valueOf(highAmountMultiplier))
-                    .setScale(2, RoundingMode.HALF_UP);
-            BigDecimal unusualFloor = new BigDecimal("200000");
 
             if (avg.compareTo(BigDecimal.ZERO) > 0
-                    && req.amountInr().compareTo(unusualFloor) > 0
-                    && req.amountInr().compareTo(threshold5x) > 0) {
-                PaymentRiskAssessmentEntity highAmountRisk = buildRiskEntity(
-                        bankId, ref, resolvedCustomerId, "RULE-UNUSUAL-AMOUNT-HIGH", "Extreme Amount vs 5x History",
-                        "HIGH", 86, "BLOCK", stage, "PRE_TRANSACTION", false, "UNDER_REVIEW",
-                        "Amount INR " + req.amountInr().toPlainString() + " exceeds " + highAmountMultiplier
-                                + "x customer historical average (Avg: INR " + avg.toPlainString()
-                                + ", 5x Threshold: INR " + threshold5x.toPlainString() + ").",
-                        req.amountInr());
-                attachHistoricalSnapshot(highAmountRisk, history);
-                highAmountRisk.setAppliedMultiplier(highAmountMultiplier);
-                highAmountRisk.setCalculatedThreshold(threshold5x);
-                highAmountRisk.setRecommendedAction("Hold payment and escalate to senior compliance officer for 5x anomaly verification.");
-                log.info("[RiskEngine] ref={} customerId={} historyCount={} avg={} threshold5x={} amount={} rule={} severity={} decision={}",
-                        ref, highAmountRisk.getCustomerId(), history.size(), avg, threshold5x, req.amountInr(),
-                        highAmountRisk.getRuleId(), highAmountRisk.getSeverity(), highAmountRisk.getDecision());
-                return highAmountRisk;
-            }
-
-            if (avg.compareTo(BigDecimal.ZERO) > 0
-                    && req.amountInr().compareTo(unusualFloor) > 0
                     && req.amountInr().compareTo(threshold3x) > 0) {
-                PaymentRiskAssessmentEntity amountRisk = buildRiskEntity(
-                        bankId, ref, resolvedCustomerId, "RULE-UNUSUAL-AMOUNT", "Unusual Amount vs History",
-                        "MEDIUM", 60, "REVIEW", stage, "PRE_TRANSACTION", false, "UNDER_REVIEW",
+                PaymentRiskAssessmentEntity highAmountRisk = buildRiskEntity(
+                        bankId, ref, resolvedCustomerId, "RULE-UNUSUAL-AMOUNT-HIGH", "Historical 3x Threshold Exceeded",
+                        "HIGH", 86, "BLOCK", stage, "PRE_TRANSACTION", false, "UNDER_REVIEW",
                         "Amount INR " + req.amountInr().toPlainString() + " exceeds " + unusualAmountMultiplier
                                 + "x customer historical average (Avg: INR " + avg.toPlainString()
-                                + ", Threshold: INR " + threshold3x.toPlainString() + ").",
+                                + ", 3x Threshold: INR " + threshold3x.toPlainString() + ").",
                         req.amountInr());
-                attachHistoricalSnapshot(amountRisk, history);
-                amountRisk.setRecommendedAction("Review unusual amount against customer baseline and approve or hold.");
-                log.info("[RiskEngine] ref={} customer={} historyCount={} avg={} threshold3x={} amount={} rule={} severity={} decision={}",
-                        ref, amountRisk.getCustomerId(), history.size(), avg, threshold3x, req.amountInr(),
-                        amountRisk.getRuleId(), amountRisk.getSeverity(), amountRisk.getDecision());
-                return amountRisk;
+                attachHistoricalSnapshot(highAmountRisk, history);
+                highAmountRisk.setAppliedMultiplier(unusualAmountMultiplier);
+                highAmountRisk.setCalculatedThreshold(threshold3x);
+                highAmountRisk.setRecommendedAction("Hold payment and escalate for compliance officer review of 3x historical anomaly.");
+                log.info("[RiskEngine] ref={} customerId={} historyCount={} avg={} threshold3x={} amount={} rule={} severity={} decision={}",
+                        ref, highAmountRisk.getCustomerId(), history.size(), avg, threshold3x, req.amountInr(),
+                        highAmountRisk.getRuleId(), highAmountRisk.getSeverity(), highAmountRisk.getDecision());
+                return highAmountRisk;
             }
 
             // 2. High Transaction Frequency check
@@ -892,7 +848,7 @@ public class RiskManagementService {
                     .count();
             if (recentCount >= frequencyMaxCount) {
                 PaymentRiskAssessmentEntity freqRisk = buildRiskEntity(
-                        bankId, ref, req.senderName(), "RULE-HIGH-FREQUENCY", "High Transaction Frequency",
+                        bankId, ref, resolvedCustomerId, "RULE-HIGH-FREQUENCY", "High Transaction Frequency",
                         "MEDIUM", 58, "REVIEW", stage, "PRE_TRANSACTION", false, "UNDER_REVIEW",
                         "Detected " + recentCount + " prior cross-border transfers within " + frequencyWindowMinutes
                                 + " minutes (threshold: " + frequencyMaxCount + "). Flagged for velocity review.",
@@ -903,33 +859,6 @@ public class RiskManagementService {
                         ref, freqRisk.getCustomerId(), history.size(), avg, threshold3x, req.amountInr(),
                         freqRisk.getRuleId(), freqRisk.getSeverity(), freqRisk.getDecision());
                 return freqRisk;
-            }
-
-            // 3. New Beneficiary / Destination check
-            String destBank = req.destinationBank() != null ? req.destinationBank().trim() : "";
-            String recipientName = req.recipientName() != null ? req.recipientName().trim() : "";
-            if (!destBank.isEmpty() || !recipientName.isEmpty()) {
-                boolean seenBefore = !recipientName.isEmpty()
-                        ? history.stream().anyMatch(t -> recipientName.equalsIgnoreCase(t.getBeneficiaryName()))
-                        : history.stream().anyMatch(t -> destBank.equalsIgnoreCase(t.getDestinationBank()));
-                if (!seenBefore && req.amountInr().compareTo(new BigDecimal("250000")) > 0) {
-                    String benExplanation = "Historical Threshold Exceeded: NO (INR "
-                            + req.amountInr().toPlainString() + " <= 3x Baseline INR " + threshold3x.toPlainString()
-                            + "). Independent compliance rule: First-time beneficiary or destination institution ['"
-                            + (!recipientName.isEmpty() ? recipientName : destBank)
-                            + "'] requires manual verification.";
-                    PaymentRiskAssessmentEntity benRisk = buildRiskEntity(
-                            bankId, ref, resolvedCustomerId, "RULE-NEW-BENEFICIARY", "New Beneficiary / Destination",
-                            "MEDIUM", 48, "REVIEW", stage, "PRE_TRANSACTION", false, "UNDER_REVIEW",
-                            benExplanation,
-                            req.amountInr());
-                    attachHistoricalSnapshot(benRisk, history);
-                    benRisk.setRecommendedAction("Verify beneficiary onboarding and destination bank details.");
-                    log.info("[RiskEngine] ref={} customer={} historyCount={} avg={} threshold3x={} amount={} rule={} severity={} decision={}",
-                            ref, benRisk.getCustomerId(), history.size(), avg, threshold3x, req.amountInr(),
-                            benRisk.getRuleId(), benRisk.getSeverity(), benRisk.getDecision());
-                    return benRisk;
-                }
             }
         }
         return null;

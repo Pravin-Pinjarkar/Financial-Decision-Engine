@@ -211,9 +211,9 @@ class RiskManagementServiceTest {
                 new BigDecimal("350000"), "Acme Corp India Private Limited", "JPMorgan Chase");
         RiskManagementService.RiskEvaluationResult res350k = serviceWithHistory.evaluatePreFlightRisk(req350k, "SBX-350K");
         assertFalse(res350k.passed());
-        assertEquals("REVIEW", res350k.decision());
-        assertEquals("MEDIUM", res350k.primaryRisk().getSeverity());
-        assertEquals("RULE-UNUSUAL-AMOUNT", res350k.primaryRisk().getRuleId());
+        assertEquals("BLOCK", res350k.decision());
+        assertEquals("HIGH", res350k.primaryRisk().getSeverity());
+        assertEquals("RULE-UNUSUAL-AMOUNT-HIGH", res350k.primaryRisk().getRuleId());
         assertEquals(6, res350k.primaryRisk().getHistoricalCount());
         assertEquals(3.0, res350k.primaryRisk().getAppliedMultiplier());
 
@@ -221,9 +221,9 @@ class RiskManagementServiceTest {
                 new BigDecimal("425000"), "Acme Corp India Private Limited", "JPMorgan Chase");
         RiskManagementService.RiskEvaluationResult res425k = serviceWithHistory.evaluatePreFlightRisk(req425k, "SBX-425K");
         assertFalse(res425k.passed());
-        assertEquals("REVIEW", res425k.decision());
-        assertEquals("MEDIUM", res425k.primaryRisk().getSeverity());
-        assertEquals("RULE-UNUSUAL-AMOUNT", res425k.primaryRisk().getRuleId());
+        assertEquals("BLOCK", res425k.decision());
+        assertEquals("HIGH", res425k.primaryRisk().getSeverity());
+        assertEquals("RULE-UNUSUAL-AMOUNT-HIGH", res425k.primaryRisk().getRuleId());
 
         SandboxPaymentRequest req200k = createPaymentRequestWithSender(
                 new BigDecimal("200000"), "Acme Corp India Private Limited", "JPMorgan Chase");
@@ -266,9 +266,9 @@ class RiskManagementServiceTest {
         RiskManagementService.RiskEvaluationResult resMed = serviceWithHistory.evaluatePreFlightRisk(req350k, "SBX-350K-HITESH");
 
         assertFalse(resMed.passed());
-        assertEquals("REVIEW", resMed.decision());
-        assertEquals("MEDIUM", resMed.primaryRisk().getSeverity());
-        assertEquals("RULE-UNUSUAL-AMOUNT", resMed.primaryRisk().getRuleId());
+        assertEquals("BLOCK", resMed.decision());
+        assertEquals("HIGH", resMed.primaryRisk().getSeverity());
+        assertEquals("RULE-UNUSUAL-AMOUNT-HIGH", resMed.primaryRisk().getRuleId());
         assertEquals("HISTORICAL_BASELINE", resMed.primaryRisk().getBaselineType());
         assertEquals(5, resMed.primaryRisk().getHistoricalCount());
         assertEquals(0, new BigDecimal("88000.00").compareTo(resMed.primaryRisk().getHistoricalAverage()));
@@ -282,12 +282,12 @@ class RiskManagementServiceTest {
         assertEquals("BLOCK", resHigh.decision());
         assertEquals("HIGH", resHigh.primaryRisk().getSeverity());
         assertEquals("RULE-UNUSUAL-AMOUNT-HIGH", resHigh.primaryRisk().getRuleId());
-        assertEquals(5.0, resHigh.primaryRisk().getAppliedMultiplier());
-        assertEquals(0, new BigDecimal("440000.00").compareTo(resHigh.primaryRisk().getCalculatedThreshold()));
+        assertEquals(3.0, resHigh.primaryRisk().getAppliedMultiplier());
+        assertEquals(0, new BigDecimal("264000.00").compareTo(resHigh.primaryRisk().getCalculatedThreshold()));
     }
 
     @Test
-    @DisplayName("Test B: Zero history applies NEW_CUSTOMER_BASELINE for 700,000 and INSUFFICIENT_HISTORY for 150,000")
+    @DisplayName("Test B: Zero history returns INSUFFICIENT_HISTORY with no 250,000 fallback")
     void testB_zeroHistory_appliesNewCustomerPolicyWithoutFakeAverage() {
         CrossBorderTransactionRepository txRepo = mock(CrossBorderTransactionRepository.class);
         when(txRepo.findAllByOrderByCreatedAtDesc()).thenReturn(List.of());
@@ -297,14 +297,13 @@ class RiskManagementServiceTest {
                 new BigDecimal("700000"), "New Customer Zero", "Correspondent Bank B");
         RiskManagementService.RiskEvaluationResult res700k = serviceWithHistory.evaluatePreFlightRisk(req700k, "SBX-NEW-700K");
 
-        assertFalse(res700k.passed());
-        assertEquals("REVIEW", res700k.decision());
-        assertEquals("MEDIUM", res700k.primaryRisk().getSeverity());
-        assertEquals("RULE-NEW-CUSTOMER-HIGH-VALUE", res700k.primaryRisk().getRuleId());
-        assertEquals("NEW_CUSTOMER_BASELINE", res700k.primaryRisk().getBaselineType());
+        assertTrue(res700k.passed());
+        assertEquals("PASS", res700k.decision());
+        assertEquals("LOW", res700k.primaryRisk().getSeverity());
+        assertEquals("INSUFFICIENT_HISTORY", res700k.primaryRisk().getBaselineType());
         assertNull(res700k.primaryRisk().getHistoricalAverage());
         assertEquals(0, res700k.primaryRisk().getHistoricalCount());
-        assertEquals(0, new BigDecimal("250000").compareTo(res700k.primaryRisk().getCalculatedThreshold()));
+        assertNull(res700k.primaryRisk().getCalculatedThreshold());
 
         SandboxPaymentRequest req150k = createPaymentRequestWithSender(
                 new BigDecimal("150000"), "New Customer Zero", "Correspondent Bank B");
@@ -315,11 +314,11 @@ class RiskManagementServiceTest {
         assertEquals("INSUFFICIENT_HISTORY", res150k.primaryRisk().getBaselineType());
         assertNull(res150k.primaryRisk().getHistoricalAverage());
         assertNull(res150k.primaryRisk().getCalculatedThreshold());
-        assertTrue(res150k.primaryRisk().getExplanation().contains("INSUFFICIENT TRANSACTION HISTORY"));
+        assertTrue(res150k.primaryRisk().getExplanation().contains("INSUFFICIENT_HISTORY"));
     }
 
     @Test
-    @DisplayName("5x historical multiplier flags extreme anomaly (> 1,332,500 on 266,500 avg) as HIGH")
+    @DisplayName("3x historical multiplier flags anomaly (> 799,500 on 266,500 avg) as HIGH")
     void high5xMultiplier_detectsHighRiskForExtremeAmount() {
         CrossBorderTransactionRepository txRepo = mock(CrossBorderTransactionRepository.class);
         RiskManagementService serviceWithHistory = new RiskManagementService(riskRepository, txRepo, null);
@@ -328,7 +327,7 @@ class RiskManagementServiceTest {
                 new BigDecimal("266500"),
                 new BigDecimal("266500"),
                 new BigDecimal("266500")
-        ); // Avg = 266,500, 3x = 799,500, 5x = 1,332,500
+        ); // Avg = 266,500, 3x = 799,500
         List<CrossBorderTransactionEntity> history = new java.util.ArrayList<>();
         for (int i = 0; i < amounts.size(); i++) {
             CrossBorderTransactionEntity tx = new CrossBorderTransactionEntity();
@@ -347,17 +346,9 @@ class RiskManagementServiceTest {
                 new BigDecimal("850000"), "Corporate Baseline Co", "Correspondent Bank A");
         RiskManagementService.RiskEvaluationResult res850k = serviceWithHistory.evaluatePreFlightRisk(req850k, "SBX-850K");
         assertFalse(res850k.passed());
-        assertEquals("MEDIUM", res850k.primaryRisk().getSeverity());
-
-        // 1,332,501 exceeds 5x threshold (1,332,500) -> HIGH severity via 5x rule (if LRS cap is raised or evaluated before LRS in demo)
-        serviceWithHistory.updateRiskConfig(java.util.Map.of("lrsBlockThresholdInr", 5000000));
-        SandboxPaymentRequest req1332501 = createPaymentRequestWithSender(
-                new BigDecimal("1332501"), "Corporate Baseline Co", "Correspondent Bank A");
-        RiskManagementService.RiskEvaluationResult resHigh = serviceWithHistory.evaluatePreFlightRisk(req1332501, "SBX-5X-HIGH");
-        assertFalse(resHigh.passed());
-        assertEquals("HIGH", resHigh.primaryRisk().getSeverity());
-        assertEquals("RULE-UNUSUAL-AMOUNT-HIGH", resHigh.primaryRisk().getRuleId());
-        assertEquals(5.0, resHigh.primaryRisk().getAppliedMultiplier());
+        assertEquals("HIGH", res850k.primaryRisk().getSeverity());
+        assertEquals("RULE-UNUSUAL-AMOUNT-HIGH", res850k.primaryRisk().getRuleId());
+        assertEquals(3.0, res850k.primaryRisk().getAppliedMultiplier());
     }
 
     @Test
