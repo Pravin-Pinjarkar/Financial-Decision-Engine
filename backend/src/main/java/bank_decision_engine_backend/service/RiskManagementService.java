@@ -295,58 +295,43 @@ public class RiskManagementService {
             return new RiskEvaluationResult(false, "BLOCK", sanctionRisk, triggered);
         }
 
-        // ── Rule 3: DB-Driven Historical Transaction Threshold (3x Historical Average) ──
-        PaymentRiskAssessmentEntity behavioralRisk = evaluateBehavioralAndRouteFactors(
-                currentBankId, effectiveRef, req, "Compliance Review");
-        if (behavioralRisk != null && "HIGH".equalsIgnoreCase(behavioralRisk.getSeverity())) {
-            saveAssessmentIfNotDuplicate(behavioralRisk);
-            triggered.add(behavioralRisk);
-            emitComplianceAlert(currentBankId, effectiveRef, behavioralRisk.getRuleName(), behavioralRisk.getExplanation());
-            return new RiskEvaluationResult(false, behavioralRisk.getDecision(), behavioralRisk, triggered);
-        }
+        // ── Rule 3: Authoritative DB-Driven Historical Transaction Risk Gate ──────
+        // Uses calculateHistoricalTransactionRisk(...) as the ONLY application-level risk scoring condition.
+        HistoricalRiskDecision histDecision = calculateHistoricalTransactionRisk(
+                currentBankId, effectiveRef, resolvedCustomerId, req.senderName(), req.amountInr());
 
-        // ── Rule 4: LRS Regulatory High-Value Cap (> configurable threshold, default INR 1,000,000) ──
-        if (req.amountInr() != null && req.amountInr().compareTo(lrsBlockThresholdInr) > 0) {
-            String reason = "Payment amount (INR " + req.amountInr().toPlainString()
-                    + ") exceeds straight-through automated limit of INR " + lrsBlockThresholdInr.toPlainString()
-                    + ". Under RBI FEMA regulations, mandatory Form A2 declaration and source-of-funds verification must be completed before release.";
-            PaymentRiskAssessmentEntity highValRisk = buildRiskEntity(
-                    currentBankId, effectiveRef, resolvedCustomerId, "RULE-LRS-THRESHOLD", "LRS High-Value Regulatory Cap",
-                    "HIGH", 88, "BLOCK", "Compliance Review", "PRE_TRANSACTION", false, "UNDER_REVIEW",
-                    reason, req.amountInr());
-            attachHistoricalSnapshot(highValRisk, eligibleHistory);
-            riskRepository.save(highValRisk);
-            triggered.add(highValRisk);
-            emitComplianceAlert(currentBankId, effectiveRef, "LRS High-Value Regulatory Cap", reason);
-
-            return new RiskEvaluationResult(false, "BLOCK", highValRisk, triggered);
-        }
-
-        // ── Rule 4b: Enhanced Due Diligence Review (> configurable threshold, default INR 750,000) ──
-        if (req.amountInr() != null && req.amountInr().compareTo(eddReviewThresholdInr) > 0) {
-            PaymentRiskAssessmentEntity reviewRisk = buildRiskEntity(
-                    currentBankId, effectiveRef, resolvedCustomerId, "RULE-CORR-DUE-DILIGENCE", "Enhanced Correspondent Due Diligence",
-                    "MEDIUM", 62, "REVIEW", "Compliance Review", "PRE_TRANSACTION", false, "UNDER_REVIEW",
-                    "Enhanced Due Diligence Required: This payment requires additional correspondent bank due diligence and manual compliance approval before settlement.",
+        if (histDecision.highRisk()) {
+            PaymentRiskAssessmentEntity highAmountRisk = buildRiskEntity(
+                    currentBankId, effectiveRef, resolvedCustomerId,
+                    "RULE-UNUSUAL-AMOUNT-HIGH", "Historical 3x Threshold Exceeded",
+                    "HIGH", 86, "REVIEW", "Compliance Review", "PRE_TRANSACTION", false, "UNDER_REVIEW",
+                    "Amount INR " + req.amountInr().toPlainString() + " exceeds " + unusualAmountMultiplier
+                            + "x customer historical average (Avg: INR " + histDecision.historicalAverage().toPlainString()
+                            + ", 3x Threshold: INR " + histDecision.riskThreshold().toPlainString() + ").",
                     req.amountInr());
-            attachHistoricalSnapshot(reviewRisk, eligibleHistory);
-            riskRepository.save(reviewRisk);
-            triggered.add(reviewRisk);
+            attachHistoricalSnapshot(highAmountRisk, histDecision.eligibleHistory());
+            highAmountRisk.setAppliedMultiplier(unusualAmountMultiplier);
+            highAmountRisk.setCalculatedThreshold(histDecision.riskThreshold());
+            highAmountRisk.setRecommendedAction("Hold payment for Payment Officer approval due to 3x historical threshold breach.");
+            saveAssessmentIfNotDuplicate(highAmountRisk);
+            triggered.add(highAmountRisk);
+            emitComplianceAlert(currentBankId, effectiveRef, highAmountRisk.getRuleName(), highAmountRisk.getExplanation());
 
-            return new RiskEvaluationResult(false, "REVIEW", reviewRisk, triggered);
+            log.info("[RiskEngine] ref={} customerId={} historyCount={} avg={} threshold3x={} thresholdExceeded=true amount={} rule={} severity=HIGH decision=REVIEW",
+                    effectiveRef, resolvedCustomerId, histDecision.transactionCount(),
+                    histDecision.historicalAverage(), histDecision.riskThreshold(),
+                    req.amountInr(), highAmountRisk.getRuleId());
+            return new RiskEvaluationResult(false, "REVIEW", highAmountRisk, triggered);
         }
 
-        if (behavioralRisk != null) {
-            saveAssessmentIfNotDuplicate(behavioralRisk);
-            triggered.add(behavioralRisk);
-            return new RiskEvaluationResult(false, "REVIEW", behavioralRisk, triggered);
-        }
-
-        // ── Rule 5: Automated Corridor Screening Pass ─────────────────────────────
-        boolean hasSufficientHistory = eligibleHistory.size() >= minimumHistoryCount;
+        // ── Rule 4: Automated Corridor Screening Pass (CASE A: <= 3x threshold or INSUFFICIENT_HISTORY) ──
+        boolean hasSufficientHistory = histDecision.transactionCount() >= minimumHistoryCount;
         String passExplanation = hasSufficientHistory
-                ? "Automated corridor screening passed. Route, recipient institution, and payment threshold verified within customer's 3x historical baseline."
-                : "INSUFFICIENT_HISTORY: No previous completed transactions found for this customer. Mandatory KYC, sanctions, destination, and regulatory checks passed.";
+                ? "Historical threshold check passed: INR " + req.amountInr().toPlainString()
+                        + " <= 3x historical threshold INR " + histDecision.riskThreshold().toPlainString()
+                        + " (Avg: INR " + histDecision.historicalAverage().toPlainString()
+                        + " across " + histDecision.transactionCount() + " completed transactions)."
+                : "INSUFFICIENT_HISTORY: No previous completed transactions found for this customer. Mandatory KYC, sanctions, and destination checks passed.";
 
         PaymentRiskAssessmentEntity passRisk = buildRiskEntity(
                 currentBankId, effectiveRef, resolvedCustomerId,
@@ -354,12 +339,12 @@ public class RiskManagementService {
                 "LOW", 15, "PASS", "Compliance Review", "PRE_TRANSACTION", false, "APPROVED",
                 passExplanation,
                 req.amountInr());
-        attachHistoricalSnapshot(passRisk, eligibleHistory);
+        attachHistoricalSnapshot(passRisk, histDecision.eligibleHistory());
         passRisk.setRecommendedAction("Proceed with straight-through sandbox settlement.");
         saveAssessmentIfNotDuplicate(passRisk);
         triggered.add(passRisk);
 
-        log.info("[RiskEngine] ref={} customerId={} historyCount={} baselineType={} avg={} threshold3x={} amount={} rule={} severity={} decision={}",
+        log.info("[RiskEngine] ref={} customerId={} historyCount={} baselineType={} avg={} threshold3x={} thresholdExceeded=false amount={} rule={} severity=LOW decision=PASS",
                 effectiveRef,
                 passRisk.getCustomerId(),
                 passRisk.getHistoricalCount(),
@@ -367,9 +352,7 @@ public class RiskManagementService {
                 passRisk.getHistoricalAverage(),
                 passRisk.getCalculatedThreshold(),
                 req.amountInr(),
-                passRisk.getRuleId(),
-                passRisk.getSeverity(),
-                passRisk.getDecision());
+                passRisk.getRuleId());
 
         return new RiskEvaluationResult(true, "PASS", passRisk, triggered);
     }
@@ -515,54 +498,27 @@ public class RiskManagementService {
         boolean alreadyCompleted = tx.getPaymentStatus() != null
                 && tx.getPaymentStatus().toUpperCase().contains("COMPLETED");
 
-        SandboxPaymentRequest syntheticReq = new SandboxPaymentRequest(
-                amt, tx.getFxRate(), tx.getEstimatedRecipientAmount(), tx.getTransferFee(), tx.getIntermediaryFee(),
-                tx.getSelectedRouteId() != null ? tx.getSelectedRouteId() : "ROUTE-1",
-                tx.getSelectedRouteName() != null ? tx.getSelectedRouteName() : "Standard Corridor",
-                tx.getRoutePath(), tx.getPayoutMethod(),
-                tx.getSourceBank() != null ? tx.getSourceBank() : "HDFC Bank",
-                tx.getDestinationBank() != null ? tx.getDestinationBank() : "US Beneficiary Bank",
-                tx.getPaymentPurpose(), paymentReference,
-                tx.getSenderName(), tx.getSenderKycStatus(), tx.getSenderAccountRef(),
-                tx.getBeneficiaryName(), tx.getBeneficiaryAccountType(), tx.getDestinationBank(),
-                tx.getMaskedAccountNumber(), tx.getMaskedRoutingNumber(),
-                tx.getRecipientAddress(), tx.getPayoutMethod(), tx.getEnvironmentMode()
-        );
-
-        PaymentRiskAssessmentEntity mediumFactor = evaluateBehavioralAndRouteFactors(
-                currentBankId, paymentReference, syntheticReq, "Post-Transaction Monitoring");
-
         String resolvedPostCustId = (tx.getCustomerId() != null && !tx.getCustomerId().isBlank())
                 ? tx.getCustomerId().trim()
                 : resolveCustomerId(tx.getSenderName());
-        List<CrossBorderTransactionEntity> postHistory =
-                findEligibleCustomerHistory(currentBankId, paymentReference, resolvedPostCustId, tx.getSenderName());
+        HistoricalRiskDecision postDecision = calculateHistoricalTransactionRisk(
+                currentBankId, paymentReference, resolvedPostCustId, tx.getSenderName(), amt);
 
         PaymentRiskAssessmentEntity entity;
-        if (amt.compareTo(lrsBlockThresholdInr) > 0) {
-            String note = alreadyCompleted
-                    ? "[POST-TRANSACTION MONITORING — AUTOMATIC] Payment was already " + tx.getPaymentStatus()
-                    + ". Amount INR " + amt.toPlainString() + " exceeds LRS threshold; flagged for post-settlement compliance review (not retroactively blocked)."
-                    : "Amount exceeds LRS threshold.";
-            entity = buildRiskEntity(currentBankId, paymentReference, resolvedPostCustId, "RULE-POST-TX-LRS",
-                    "Post-Transaction LRS Monitoring", "HIGH", 85, "REVIEW",
+        if (postDecision.highRisk()) {
+            String note = "[POST-TRANSACTION MONITORING — AUTOMATIC] Amount INR " + amt.toPlainString()
+                    + " exceeds 3x historical threshold (INR " + postDecision.riskThreshold().toPlainString() + ").";
+            entity = buildRiskEntity(currentBankId, paymentReference, resolvedPostCustId, "RULE-UNUSUAL-AMOUNT-HIGH",
+                    "Historical 3x Threshold Exceeded", "HIGH", 85, "REVIEW",
                     "Post-Transaction Monitoring", "POST_TRANSACTION", false, "UNDER_REVIEW", note, amt);
-            attachHistoricalSnapshot(entity, postHistory);
-        } else if (mediumFactor != null) {
-            mediumFactor.setAssessmentType("POST_TRANSACTION");
-            mediumFactor.setSimulated(false);
-            if (alreadyCompleted) {
-                mediumFactor.setExplanation("[POST-TRANSACTION MONITORING — AUTOMATIC] " + mediumFactor.getExplanation()
-                        + " (Transaction already " + tx.getPaymentStatus() + "; recorded for post-transaction audit.)");
-            }
-            entity = mediumFactor;
+            attachHistoricalSnapshot(entity, postDecision.eligibleHistory());
         } else {
             String passNote = "[POST-TRANSACTION MONITORING — AUTOMATIC] Transaction of INR " + amt.toPlainString()
-                    + " (" + tx.getPaymentStatus() + ") evaluated against customer history and configurable thresholds. Within normal risk parameters.";
+                    + " (" + tx.getPaymentStatus() + ") evaluated against customer historical 3x threshold. Within normal risk parameters.";
             entity = buildRiskEntity(currentBankId, paymentReference, resolvedPostCustId, "RULE-POST-TX-PASS",
                     "Post-Transaction Monitoring Pass", "LOW", 12, "PASS",
                     "Post-Transaction Monitoring", "POST_TRANSACTION", false, "APPROVED", passNote, amt);
-            attachHistoricalSnapshot(entity, postHistory);
+            attachHistoricalSnapshot(entity, postDecision.eligibleHistory());
         }
 
         return toResponse(riskRepository.save(entity));
@@ -798,70 +754,85 @@ public class RiskManagementService {
         return analysis;
     }
 
+    public record HistoricalRiskDecision(
+            int transactionCount,
+            BigDecimal historicalTotal,
+            BigDecimal historicalAverage,
+            BigDecimal riskThreshold,
+            boolean thresholdExceeded,
+            boolean highRisk,
+            String severity,
+            String decision,
+            String baselineType,
+            List<CrossBorderTransactionEntity> eligibleHistory
+    ) {}
+
+    /**
+     * Centralized authoritative risk calculation:
+     * Historical Average = Sum(previous eligible completed transactions) / Count
+     * Risk Threshold = Historical Average * 3
+     * HIGH risk iff currentPaymentAmount > Risk Threshold.
+     */
+    public HistoricalRiskDecision calculateHistoricalTransactionRisk(String customerId, BigDecimal currentPaymentAmount) {
+        String currentBankId = BankContext.resolveBankIdOrDefault("BANK-A");
+        return calculateHistoricalTransactionRisk(currentBankId, null, customerId, customerId, currentPaymentAmount);
+    }
+
+    public HistoricalRiskDecision calculateHistoricalTransactionRisk(
+            String bankId, String currentRef, String customerId, String senderName, BigDecimal currentPaymentAmount) {
+        List<CrossBorderTransactionEntity> history = findEligibleCustomerHistory(bankId, currentRef, customerId, senderName);
+        int count = history.size();
+        BigDecimal total = BigDecimal.ZERO;
+        for (CrossBorderTransactionEntity t : history) {
+            total = total.add(normalizeAmountToInr(t));
+        }
+        if (count < minimumHistoryCount || count == 0) {
+            return new HistoricalRiskDecision(
+                    0, BigDecimal.ZERO, null, null, false, false,
+                    "LOW", "PASS", "INSUFFICIENT_HISTORY", history);
+        }
+        BigDecimal avg = total.divide(BigDecimal.valueOf(count), 2, RoundingMode.HALF_UP);
+        BigDecimal threshold3x = avg.multiply(BigDecimal.valueOf(unusualAmountMultiplier)).setScale(2, RoundingMode.HALF_UP);
+        boolean exceeded = currentPaymentAmount != null
+                && avg.compareTo(BigDecimal.ZERO) > 0
+                && currentPaymentAmount.compareTo(threshold3x) > 0;
+        return new HistoricalRiskDecision(
+                count,
+                total,
+                avg,
+                threshold3x,
+                exceeded,
+                exceeded,
+                exceeded ? "HIGH" : "LOW",
+                exceeded ? "REVIEW" : "PASS",
+                "HISTORICAL_BASELINE",
+                history
+        );
+    }
+
     private PaymentRiskAssessmentEntity evaluateBehavioralAndRouteFactors(
             String bankId, String ref, SandboxPaymentRequest req, String stage) {
         if (txRepository == null || req.amountInr() == null) {
             return null;
         }
         String resolvedCustomerId = resolveCustomerId(req.senderName());
-        List<CrossBorderTransactionEntity> history =
-                findEligibleCustomerHistory(bankId, ref, resolvedCustomerId, req.senderName());
-
-        if (history.size() < minimumHistoryCount) {
-            // No eligible prior transactions: return null so Rule 5 issues PASS with INSUFFICIENT_HISTORY
-            // (never fabricate a historical average or apply a fixed 250,000 fallback threshold).
+        HistoricalRiskDecision decision = calculateHistoricalTransactionRisk(
+                bankId, ref, resolvedCustomerId, req.senderName(), req.amountInr());
+        if (!decision.highRisk()) {
             return null;
         }
-
-        if (!history.isEmpty()) {
-            // 1. DB-Driven Historical Risk Threshold = Historical Average * 3
-            BigDecimal sum = history.stream()
-                    .map(this::normalizeAmountToInr)
-                    .reduce(BigDecimal.ZERO, BigDecimal::add);
-            BigDecimal avg = sum.divide(BigDecimal.valueOf(history.size()), 2, RoundingMode.HALF_UP);
-            BigDecimal threshold3x = avg.multiply(BigDecimal.valueOf(unusualAmountMultiplier))
-                    .setScale(2, RoundingMode.HALF_UP);
-
-            if (avg.compareTo(BigDecimal.ZERO) > 0
-                    && req.amountInr().compareTo(threshold3x) > 0) {
-                PaymentRiskAssessmentEntity highAmountRisk = buildRiskEntity(
-                        bankId, ref, resolvedCustomerId, "RULE-UNUSUAL-AMOUNT-HIGH", "Historical 3x Threshold Exceeded",
-                        "HIGH", 86, "BLOCK", stage, "PRE_TRANSACTION", false, "UNDER_REVIEW",
-                        "Amount INR " + req.amountInr().toPlainString() + " exceeds " + unusualAmountMultiplier
-                                + "x customer historical average (Avg: INR " + avg.toPlainString()
-                                + ", 3x Threshold: INR " + threshold3x.toPlainString() + ").",
-                        req.amountInr());
-                attachHistoricalSnapshot(highAmountRisk, history);
-                highAmountRisk.setAppliedMultiplier(unusualAmountMultiplier);
-                highAmountRisk.setCalculatedThreshold(threshold3x);
-                highAmountRisk.setRecommendedAction("Hold payment and escalate for compliance officer review of 3x historical anomaly.");
-                log.info("[RiskEngine] ref={} customerId={} historyCount={} avg={} threshold3x={} amount={} rule={} severity={} decision={}",
-                        ref, highAmountRisk.getCustomerId(), history.size(), avg, threshold3x, req.amountInr(),
-                        highAmountRisk.getRuleId(), highAmountRisk.getSeverity(), highAmountRisk.getDecision());
-                return highAmountRisk;
-            }
-
-            // 2. High Transaction Frequency check
-            LocalDateTime cutoff = LocalDateTime.now().minusMinutes(frequencyWindowMinutes);
-            long recentCount = history.stream()
-                    .filter(t -> t.getCreatedAt() != null && t.getCreatedAt().isAfter(cutoff))
-                    .count();
-            if (recentCount >= frequencyMaxCount) {
-                PaymentRiskAssessmentEntity freqRisk = buildRiskEntity(
-                        bankId, ref, resolvedCustomerId, "RULE-HIGH-FREQUENCY", "High Transaction Frequency",
-                        "MEDIUM", 58, "REVIEW", stage, "PRE_TRANSACTION", false, "UNDER_REVIEW",
-                        "Detected " + recentCount + " prior cross-border transfers within " + frequencyWindowMinutes
-                                + " minutes (threshold: " + frequencyMaxCount + "). Flagged for velocity review.",
-                        req.amountInr());
-                attachHistoricalSnapshot(freqRisk, history);
-                freqRisk.setRecommendedAction("Verify velocity pattern and confirm business justification.");
-                log.info("[RiskEngine] ref={} customer={} historyCount={} avg={} threshold3x={} amount={} rule={} severity={} decision={}",
-                        ref, freqRisk.getCustomerId(), history.size(), avg, threshold3x, req.amountInr(),
-                        freqRisk.getRuleId(), freqRisk.getSeverity(), freqRisk.getDecision());
-                return freqRisk;
-            }
-        }
-        return null;
+        PaymentRiskAssessmentEntity highAmountRisk = buildRiskEntity(
+                bankId, ref, resolvedCustomerId, "RULE-UNUSUAL-AMOUNT-HIGH", "Historical 3x Threshold Exceeded",
+                "HIGH", 86, "REVIEW", stage, "PRE_TRANSACTION", false, "UNDER_REVIEW",
+                "Amount INR " + req.amountInr().toPlainString() + " exceeds " + unusualAmountMultiplier
+                        + "x customer historical average (Avg: INR " + decision.historicalAverage().toPlainString()
+                        + ", 3x Threshold: INR " + decision.riskThreshold().toPlainString() + ").",
+                req.amountInr());
+        attachHistoricalSnapshot(highAmountRisk, decision.eligibleHistory());
+        highAmountRisk.setAppliedMultiplier(unusualAmountMultiplier);
+        highAmountRisk.setCalculatedThreshold(decision.riskThreshold());
+        highAmountRisk.setRecommendedAction("Hold payment for Payment Officer approval due to 3x historical threshold breach.");
+        return highAmountRisk;
     }
 
     private PaymentRiskAssessmentEntity buildRiskEntity(

@@ -1,21 +1,30 @@
 package bank_decision_engine_backend;
 
+import bank_decision_engine_backend.model.PaymentRiskException;
+import bank_decision_engine_backend.model.SandboxPaymentRequest;
 import bank_decision_engine_backend.model.entity.CrossBorderTransactionEntity;
 import bank_decision_engine_backend.repository.CrossBorderTransactionRepository;
 import bank_decision_engine_backend.repository.FxQuoteRepository;
+import bank_decision_engine_backend.repository.PaymentRiskAssessmentRepository;
 import bank_decision_engine_backend.repository.PaymentStatusEventRepository;
 import bank_decision_engine_backend.repository.TransactionRepository;
 import bank_decision_engine_backend.service.RiskManagementService;
 import bank_decision_engine_backend.service.SandboxPaymentProvider;
 import bank_decision_engine_backend.service.SandboxPaymentService;
+import com.finview.platform.model.FinviewRole;
+import com.finview.platform.security.FinviewPrincipal;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -113,5 +122,87 @@ class SandboxPaymentApprovalFlowTest {
         assertEquals("REJECTED", rejected.getRiskDecision());
         assertEquals("REJECTED", rejected.getPaymentStatus());
         assertEquals("Unverified vendor", rejected.getFailureReason());
+    }
+
+    @AfterEach
+    void clearSecurityContext() {
+        SecurityContextHolder.clearContext();
+    }
+
+    @Test
+    void submitPaymentRoutes800kDirectlyToSandboxAndHolds1100kForOfficerApproval() {
+        PaymentRiskAssessmentRepository riskRepo = mock(PaymentRiskAssessmentRepository.class);
+        when(riskRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        RiskManagementService realRiskService = new RiskManagementService(riskRepo, crossBorderTxRepository, null);
+        SandboxPaymentService realSubmitService = new SandboxPaymentService(
+                sandboxProvider, realRiskService, crossBorderTxRepository,
+                fxQuoteRepository, statusEventRepository, transactionRepository, null
+        );
+
+        FinviewPrincipal principal = new FinviewPrincipal(
+                "USR-CUST-1", "gautam@bank.test", "Gautam Singh",
+                FinviewRole.CUSTOMER, "BANK-A", "Bank A", "CUST-GAUTAM-1"
+        );
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(principal, null, List.of())
+        );
+
+        CrossBorderTransactionEntity h1 = buildHistTx("SBX-9BA3D2E0", "650000", "SANDBOX_COMPLETED", "APPROVED");
+        CrossBorderTransactionEntity h2 = buildHistTx("SBX-90B4986D", "400000", "SANDBOX_COMPLETED", "UNDER_REVIEW");
+        CrossBorderTransactionEntity h3 = buildHistTx("SBX-53EFEF2D", "200000", "COMPLETED", "APPROVED");
+        CrossBorderTransactionEntity h4 = buildHistTx("SBX-57B5EF3A", "100000", "COMPLETED", "APPROVED");
+        when(crossBorderTxRepository.findAllByOrderByCreatedAtDesc()).thenReturn(List.of(h1, h2, h3, h4));
+        when(crossBorderTxRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(sandboxProvider.getProviderMode()).thenReturn("MOCK_SIMULATION");
+        when(sandboxProvider.getQuote(anyString(), anyString(), any()))
+                .thenReturn(new SandboxPaymentProvider.ProviderQuoteResult(
+                        "Q-800K", "REF-800K", new BigDecimal("83.10"), new BigDecimal("500"),
+                        "INR", new BigDecimal("9626.96"), LocalDateTime.now().plusMinutes(20),
+                        false, "MOCK_SIMULATION", "Test quote"));
+        when(sandboxProvider.submit(anyString(), any(), anyString(), anyString(), any(), any(), anyMap()))
+                .thenReturn(new SandboxPaymentProvider.SandboxSubmitResult("PROCESSING", "SIM-800K", "Submitted", "SANDBOX", "MOCK_SIMULATION", LocalDateTime.now()));
+
+        // CASE A: 800,000 <= 1,012,500 -> goes directly to sandbox, NOT held as UNDER_REVIEW
+        SandboxPaymentRequest req800k = new SandboxPaymentRequest(
+                new BigDecimal("800000"), new BigDecimal("83.10"), new BigDecimal("9626.96"),
+                new BigDecimal("500"), BigDecimal.ZERO,
+                "ROUTE-1", "Fedwire Direct", "SBI -> Citi -> Fedwire", "FEDWIRE",
+                "State Bank of India", "Citibank NA", "Supplier Invoice", "SBX-47D9D68A",
+                "Gautam Singh", "YES", "ACC-001",
+                "Acme US", "BUSINESS", "Citibank NA",
+                "1234567890", "021000089", "New York, NY", "FEDWIRE", "MOCK_SIMULATION"
+        );
+        var res800k = realSubmitService.submitPayment(req800k);
+        assertEquals("PROCESSING", res800k.status());
+        verify(sandboxProvider, times(1)).submit(anyString(), eq(new BigDecimal("800000")), anyString(), anyString(), any(), any(), anyMap());
+
+        // CASE B: 1,100,000 > 1,012,500 -> held as UNDER_REVIEW (PaymentRiskException), does NOT submit to sandbox
+        SandboxPaymentRequest req1100k = new SandboxPaymentRequest(
+                new BigDecimal("1100000"), new BigDecimal("83.10"), new BigDecimal("13237.06"),
+                new BigDecimal("500"), BigDecimal.ZERO,
+                "ROUTE-1", "Fedwire Direct", "SBI -> Citi -> Fedwire", "FEDWIRE",
+                "State Bank of India", "Citibank NA", "Supplier Invoice", "SBX-1100K",
+                "Gautam Singh", "YES", "ACC-001",
+                "Acme US", "BUSINESS", "Citibank NA",
+                "1234567890", "021000089", "New York, NY", "FEDWIRE", "MOCK_SIMULATION"
+        );
+        assertThrows(PaymentRiskException.class, () -> realSubmitService.submitPayment(req1100k));
+        verify(sandboxProvider, times(1)).submit(anyString(), any(), anyString(), anyString(), any(), any(), anyMap());
+    }
+
+    private CrossBorderTransactionEntity buildHistTx(String ref, String amount, String status, String riskDecision) {
+        CrossBorderTransactionEntity tx = new CrossBorderTransactionEntity();
+        tx.setBankId("BANK-A");
+        tx.setPaymentReference(ref);
+        tx.setCustomerId("CUST-GAUTAM-1");
+        tx.setSenderName("Gautam Singh");
+        tx.setPrincipalAmount(new BigDecimal(amount));
+        tx.setSourceCurrency("INR");
+        tx.setPaymentStatus(status);
+        tx.setRiskDecision(riskDecision);
+        tx.setBeneficiaryName("Acme US");
+        tx.setDestinationBank("Citibank NA");
+        tx.setCreatedAt(LocalDateTime.now().minusDays(2));
+        return tx;
     }
 }

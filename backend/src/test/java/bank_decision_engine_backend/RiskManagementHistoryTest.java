@@ -66,6 +66,10 @@ class RiskManagementHistoryTest {
     }
 
     private CrossBorderTransactionEntity buildTx(String ref, String custId, BigDecimal amount, String status, String beneficiary) {
+        return buildTx(ref, custId, amount, status, "APPROVED", beneficiary);
+    }
+
+    private CrossBorderTransactionEntity buildTx(String ref, String custId, BigDecimal amount, String status, String riskDecision, String beneficiary) {
         CrossBorderTransactionEntity tx = new CrossBorderTransactionEntity();
         tx.setBankId("BANK-A");
         tx.setPaymentReference(ref);
@@ -74,6 +78,7 @@ class RiskManagementHistoryTest {
         tx.setPrincipalAmount(amount);
         tx.setSourceCurrency("INR");
         tx.setPaymentStatus(status);
+        tx.setRiskDecision(riskDecision);
         tx.setBeneficiaryName(beneficiary);
         tx.setDestinationBank("Citibank NA");
         tx.setCreatedAt(LocalDateTime.now().minusDays(2));
@@ -82,10 +87,10 @@ class RiskManagementHistoryTest {
 
     private List<CrossBorderTransactionEntity> gautamFourTransactions() {
         return List.of(
-                buildTx("SBX-9BA3D2E0", "CUST-GAUTAM-1", new BigDecimal("650000"), "SANDBOX_COMPLETED", "Acme US"),
-                buildTx("SBX-90B4986D", "CUST-GAUTAM-1", new BigDecimal("400000"), "SANDBOX_COMPLETED", "Acme US"),
-                buildTx("SBX-53EFEF2D", "CUST-GAUTAM-1", new BigDecimal("200000"), "COMPLETED", "Acme US"),
-                buildTx("SBX-57B5EF3A", "CUST-GAUTAM-1", new BigDecimal("100000"), "COMPLETED", "Acme US")
+                buildTx("SBX-9BA3D2E0", "CUST-GAUTAM-1", new BigDecimal("650000"), "SANDBOX_COMPLETED", "APPROVED", "Acme US"),
+                buildTx("SBX-90B4986D", "CUST-GAUTAM-1", new BigDecimal("400000"), "SANDBOX_COMPLETED", "UNDER_REVIEW", "Acme US"),
+                buildTx("SBX-53EFEF2D", "CUST-GAUTAM-1", new BigDecimal("200000"), "COMPLETED", "APPROVED", "Acme US"),
+                buildTx("SBX-57B5EF3A", "CUST-GAUTAM-1", new BigDecimal("100000"), "COMPLETED", "APPROVED", "Acme US")
         );
     }
 
@@ -108,15 +113,21 @@ class RiskManagementHistoryTest {
     }
 
     @Test
-    void testB_paymentExactlyAtThreshold1012500IsNotHigh() {
+    void testB_mandatoryAmountsUpToThreshold1012500AreNotHighAndPass() {
         when(txRepository.findAllByOrderByCreatedAtDesc()).thenReturn(gautamFourTransactions());
-        // Raise LRS/EDD caps to isolate the 3x historical threshold boundary check
-        riskService.updateRiskConfig(java.util.Map.of("lrsBlockThresholdInr", 5000000, "eddReviewThresholdInr", 5000000));
 
-        var result = riskService.evaluatePreFlightRisk(
-                buildRequest(new BigDecimal("1012500.00"), "Acme US", "YES"), "SBX-8C8CD6F2");
-        assertTrue(result.passed());
-        assertEquals("LOW", result.primaryRisk().getSeverity());
+        for (String amt : List.of("700000", "800000", "1000000", "1012500.00")) {
+            var result = riskService.evaluatePreFlightRisk(
+                    buildRequest(new BigDecimal(amt), "Acme US", "YES"), "SBX-47D9D68A");
+            assertTrue(result.passed(), "Amount " + amt + " <= 1012500 should pass");
+            assertEquals("PASS", result.decision(), "Amount " + amt + " should be PASS");
+            assertEquals("LOW", result.primaryRisk().getSeverity(), "Amount " + amt + " should be LOW");
+            assertEquals("APPROVED", result.primaryRisk().getResolutionStatus(), "Amount " + amt + " should be APPROVED");
+            assertEquals(4, result.primaryRisk().getHistoricalCount());
+            assertEquals(new BigDecimal("1350000"), result.primaryRisk().getHistoricalTotal());
+            assertEquals(new BigDecimal("337500.00"), result.primaryRisk().getHistoricalAverage());
+            assertEquals(new BigDecimal("1012500.00"), result.primaryRisk().getCalculatedThreshold());
+        }
     }
 
     @Test
@@ -126,7 +137,9 @@ class RiskManagementHistoryTest {
         var result = riskService.evaluatePreFlightRisk(
                 buildRequest(new BigDecimal("1100000"), "Acme US", "YES"), "SBX-8C8CD6F2");
         assertFalse(result.passed());
+        assertEquals("REVIEW", result.decision());
         assertEquals("HIGH", result.primaryRisk().getSeverity());
+        assertEquals("UNDER_REVIEW", result.primaryRisk().getResolutionStatus());
         assertEquals("RULE-UNUSUAL-AMOUNT-HIGH", result.primaryRisk().getRuleId());
         assertEquals(new BigDecimal("1012500.00"), result.primaryRisk().getCalculatedThreshold());
     }

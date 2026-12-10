@@ -77,35 +77,32 @@ class RiskManagementServiceTest {
     }
 
     @Test
-    @DisplayName("Payment exceeding LRS threshold (> INR 1,000,000) triggers a BLOCK decision")
+    @DisplayName("High amount (INR 1,500,000) without historical exceedance passes straight-through (no fixed LRS block)")
     void amountExceedingLrsCap_triggersBlockDecision() {
         SandboxPaymentRequest req = createPaymentRequest(new BigDecimal("1500000"), "Bank of America", "India-to-USA");
 
         RiskManagementService.RiskEvaluationResult result = riskService.evaluatePreFlightRisk(req, "SBX-LRS-01");
 
-        assertFalse(result.passed(), "High-value payment must not pass straight-through");
-        assertTrue(result.isBlocked());
-        assertEquals("BLOCK", result.decision());
-        assertEquals("RULE-LRS-THRESHOLD", result.primaryRisk().getRuleId());
-        assertEquals("HIGH", result.primaryRisk().getSeverity());
-        assertEquals("UNDER_REVIEW", result.primaryRisk().getResolutionStatus());
-        assertTrue(result.primaryRisk().getExplanation().contains("exceeds straight-through automated limit"));
+        assertTrue(result.passed(), "Without historical exceedance, payment must pass straight-through");
+        assertEquals("PASS", result.decision());
+        assertEquals("RULE-AUTOMATED-SCREENING-PASS", result.primaryRisk().getRuleId());
+        assertEquals("LOW", result.primaryRisk().getSeverity());
+        assertEquals("APPROVED", result.primaryRisk().getResolutionStatus());
         verify(riskRepository, times(1)).save(any());
     }
 
     @Test
-    @DisplayName("Payment requiring enhanced review (> INR 750,000) is NOT silently approved")
+    @DisplayName("Amount (INR 850,000) without historical exceedance passes straight-through (no fixed 750k EDD hold)")
     void amountRequiringDueDiligence_triggersReviewDecision() {
         SandboxPaymentRequest req = createPaymentRequest(new BigDecimal("850000"), "Citibank NA", "India-to-USA");
 
         RiskManagementService.RiskEvaluationResult result = riskService.evaluatePreFlightRisk(req, "SBX-EDD-01");
 
-        assertFalse(result.passed(), "Payment requiring review must NOT be silently approved");
-        assertTrue(result.isReviewRequired());
-        assertEquals("REVIEW", result.decision());
-        assertEquals("RULE-CORR-DUE-DILIGENCE", result.primaryRisk().getRuleId());
-        assertEquals("MEDIUM", result.primaryRisk().getSeverity());
-        assertEquals("UNDER_REVIEW", result.primaryRisk().getResolutionStatus());
+        assertTrue(result.passed(), "Without historical exceedance, 850k payment must pass straight-through");
+        assertEquals("PASS", result.decision());
+        assertEquals("RULE-AUTOMATED-SCREENING-PASS", result.primaryRisk().getRuleId());
+        assertEquals("LOW", result.primaryRisk().getSeverity());
+        assertEquals("APPROVED", result.primaryRisk().getResolutionStatus());
         verify(riskRepository, times(1)).save(any());
     }
 
@@ -211,7 +208,7 @@ class RiskManagementServiceTest {
                 new BigDecimal("350000"), "Acme Corp India Private Limited", "JPMorgan Chase");
         RiskManagementService.RiskEvaluationResult res350k = serviceWithHistory.evaluatePreFlightRisk(req350k, "SBX-350K");
         assertFalse(res350k.passed());
-        assertEquals("BLOCK", res350k.decision());
+        assertEquals("REVIEW", res350k.decision());
         assertEquals("HIGH", res350k.primaryRisk().getSeverity());
         assertEquals("RULE-UNUSUAL-AMOUNT-HIGH", res350k.primaryRisk().getRuleId());
         assertEquals(6, res350k.primaryRisk().getHistoricalCount());
@@ -221,7 +218,7 @@ class RiskManagementServiceTest {
                 new BigDecimal("425000"), "Acme Corp India Private Limited", "JPMorgan Chase");
         RiskManagementService.RiskEvaluationResult res425k = serviceWithHistory.evaluatePreFlightRisk(req425k, "SBX-425K");
         assertFalse(res425k.passed());
-        assertEquals("BLOCK", res425k.decision());
+        assertEquals("REVIEW", res425k.decision());
         assertEquals("HIGH", res425k.primaryRisk().getSeverity());
         assertEquals("RULE-UNUSUAL-AMOUNT-HIGH", res425k.primaryRisk().getRuleId());
 
@@ -266,7 +263,7 @@ class RiskManagementServiceTest {
         RiskManagementService.RiskEvaluationResult resMed = serviceWithHistory.evaluatePreFlightRisk(req350k, "SBX-350K-HITESH");
 
         assertFalse(resMed.passed());
-        assertEquals("BLOCK", resMed.decision());
+        assertEquals("REVIEW", resMed.decision());
         assertEquals("HIGH", resMed.primaryRisk().getSeverity());
         assertEquals("RULE-UNUSUAL-AMOUNT-HIGH", resMed.primaryRisk().getRuleId());
         assertEquals("HISTORICAL_BASELINE", resMed.primaryRisk().getBaselineType());
@@ -279,7 +276,7 @@ class RiskManagementServiceTest {
         RiskManagementService.RiskEvaluationResult resHigh = serviceWithHistory.evaluatePreFlightRisk(req700k, "SBX-700K");
 
         assertFalse(resHigh.passed());
-        assertEquals("BLOCK", resHigh.decision());
+        assertEquals("REVIEW", resHigh.decision());
         assertEquals("HIGH", resHigh.primaryRisk().getSeverity());
         assertEquals("RULE-UNUSUAL-AMOUNT-HIGH", resHigh.primaryRisk().getRuleId());
         assertEquals(3.0, resHigh.primaryRisk().getAppliedMultiplier());
