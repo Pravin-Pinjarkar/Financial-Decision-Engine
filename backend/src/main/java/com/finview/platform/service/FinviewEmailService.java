@@ -33,10 +33,10 @@ public class FinviewEmailService {
     @Value("${spring.mail.port:587}")
     private int mailPort;
 
-    @Value("${spring.mail.username:finview.bk@gmail.com}")
+    @Value("${spring.mail.username:${EMAIL_USER:}}")
     private String username;
 
-    @Value("${spring.mail.password:sanqsklqiewfdsgj}")
+    @Value("${spring.mail.password:${EMAIL_PASS:}}")
     private String password;
 
     @Value("${RESEND_API_KEY:}")
@@ -45,29 +45,41 @@ public class FinviewEmailService {
     @Value("${RESEND_FROM:FinView Security <onboarding@resend.dev>}")
     private String resendFrom;
 
+    @Value("${BREVO_API_KEY:}")
+    private String brevoApiKey;
+
+    @Value("${BREVO_FROM:}")
+    private String brevoFrom;
+
     public FinviewEmailService(@Autowired(required = false) JavaMailSender injectedMailSender) {
         this.injectedMailSender = injectedMailSender;
     }
 
-    private JavaMailSender getActiveSender() {
-        if (injectedMailSender != null) {
+    private JavaMailSender buildSmtpSender(int portOverride, boolean useSsl) {
+        if (injectedMailSender != null && !useSsl && portOverride <= 0) {
             return injectedMailSender;
         }
         JavaMailSenderImpl impl = new JavaMailSenderImpl();
         impl.setHost(mailHost != null && !mailHost.isBlank() ? mailHost : "smtp.gmail.com");
-        impl.setPort(mailPort > 0 ? mailPort : 587);
-        impl.setUsername(username != null && !username.isBlank() ? username : "finview.bk@gmail.com");
-        impl.setPassword(password != null && !password.isBlank() ? password : "sanqsklqiewfdsgj");
+        int effectivePort = portOverride > 0 ? portOverride : (mailPort > 0 ? mailPort : 587);
+        impl.setPort(effectivePort);
+        impl.setUsername(username);
+        impl.setPassword(password);
 
         Properties props = impl.getJavaMailProperties();
         props.put("mail.transport.protocol", "smtp");
         props.put("mail.smtp.auth", "true");
-        props.put("mail.smtp.starttls.enable", "true");
-        props.put("mail.smtp.starttls.required", "true");
+        if (useSsl || effectivePort == 465) {
+            props.put("mail.smtp.ssl.enable", "true");
+            props.put("mail.smtp.starttls.enable", "false");
+        } else {
+            props.put("mail.smtp.starttls.enable", "true");
+            props.put("mail.smtp.starttls.required", "true");
+        }
         props.put("mail.smtp.ssl.protocols", "TLSv1.2 TLSv1.3");
-        props.put("mail.smtp.connectiontimeout", "5000");
-        props.put("mail.smtp.timeout", "5000");
-        props.put("mail.smtp.writetimeout", "5000");
+        props.put("mail.smtp.connectiontimeout", "6000");
+        props.put("mail.smtp.timeout", "6000");
+        props.put("mail.smtp.writetimeout", "6000");
         return impl;
     }
 
@@ -79,8 +91,7 @@ public class FinviewEmailService {
         log.info("================================================================================");
         log.info("[FINVIEW 2FA SECURITY GATEWAY] DISPATCHING OTP TOKEN");
         log.info("Recipient  : {}", toEmail);
-        log.info("Token (OTP): {}", otpCode);
-        log.info("Via SMTP   : {}:{} ({})", mailHost, mailPort, username);
+        log.info("Via SMTP   : {}:{}", mailHost, mailPort);
         log.info("Expires In : 5 minutes");
         log.info("Timestamp  : {}", Instant.now());
         log.info("================================================================================");
@@ -123,21 +134,16 @@ public class FinviewEmailService {
                 """.formatted(toEmail, otpCode);
 
             if (resendApiKey != null && !resendApiKey.isBlank()) {
-                return sendViaResend(toEmail, "FinView Security - Your 2FA Verification Token [" + otpCode + "]", htmlBody);
+                if (sendViaResend(toEmail, "FinView Security - Your 2FA Verification Token", htmlBody)) {
+                    return true;
+                }
             }
 
-            JavaMailSender sender = getActiveSender();
-            MimeMessage message = sender.createMimeMessage();
-            MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
-
-            String fromSender = (username != null && !username.isBlank()) ? username : "finview.bk@gmail.com";
-            helper.setFrom(fromSender, "FinView Security Gateway");
-            helper.setTo(toEmail);
-            helper.setSubject("FinView Security - Your 2FA Verification Token [" + otpCode + "]");
-            helper.setText(htmlBody, true);
-            sender.send(message);
-            log.info("Live OTP email successfully dispatched via Gmail SMTP to {}", toEmail);
-            return true;
+            if (sendViaSmtp(toEmail, "FinView Security - Your 2FA Verification Token", htmlBody)) {
+                log.info("Live OTP email successfully dispatched via SMTP to {}", toEmail);
+                return true;
+            }
+            return false;
         } catch (Exception ex) {
             log.warn("Could not dispatch live SMTP email to {}: {}. Token remains logged above.", toEmail, ex.getMessage());
             return true;
@@ -177,23 +183,97 @@ public class FinviewEmailService {
                 </html>
                 """.formatted(toEmail, otpCode);
 
-            if (resendApiKey != null && !resendApiKey.isBlank()) {
-                return sendViaResend(toEmail, "FinView Security: Password Reset Verification Code", htmlBody);
+            String subject = "FinView Security: Password Reset Verification Code";
+
+            if (brevoApiKey != null && !brevoApiKey.isBlank()) {
+                if (sendViaBrevo(toEmail, subject, htmlBody)) {
+                    return true;
+                }
             }
 
-            JavaMailSender sender = getActiveSender();
-            MimeMessage message = sender.createMimeMessage();
-            MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
-            String fromSender = (username != null && !username.isBlank()) ? username : "finview.bk@gmail.com";
-            helper.setFrom(fromSender, "FinView Security Gateway");
-            helper.setTo(toEmail);
-            helper.setSubject("FinView Security: Password Reset Verification Code");
-            helper.setText(htmlBody, true);
-            sender.send(message);
-            log.info("Password Reset OTP email successfully dispatched via SMTP to {}", toEmail);
-            return true;
+            if (resendApiKey != null && !resendApiKey.isBlank()) {
+                if (sendViaResend(toEmail, subject, htmlBody)) {
+                    return true;
+                }
+            }
+
+            if (sendViaSmtp(toEmail, subject, htmlBody)) {
+                log.info("Password Reset OTP email successfully dispatched via SMTP to {}", toEmail);
+                return true;
+            }
+            log.error("All configured email transports failed for Password Reset OTP to {}", toEmail);
+            return false;
         } catch (Exception ex) {
-            log.error("Could not dispatch Password Reset email to {}: {}", toEmail, ex.getMessage(), ex);
+            log.error("Could not dispatch Password Reset email to {}: {}", toEmail, ex.getMessage());
+            return false;
+        }
+    }
+
+    private boolean sendViaSmtp(String toEmail, String subject, String htmlBody) {
+        if (username == null || username.isBlank() || password == null || password.isBlank()) {
+            if (injectedMailSender == null) {
+                log.warn("SMTP credentials (EMAIL_USER / EMAIL_PASS) are not configured.");
+                return false;
+            }
+        }
+        try {
+            sendWithSender(buildSmtpSender(0, false), toEmail, subject, htmlBody);
+            return true;
+        } catch (Exception primaryEx) {
+            log.warn("Primary SMTP ({}:{}) dispatch failed for {}: {}. Trying SSL port 465 fallback.",
+                    mailHost, mailPort, toEmail, primaryEx.getMessage());
+            try {
+                sendWithSender(buildSmtpSender(465, true), toEmail, subject, htmlBody);
+                return true;
+            } catch (Exception fallbackEx) {
+                log.error("SMTP fallback (port 465) also failed for {}: {}", toEmail, fallbackEx.getMessage());
+                return false;
+            }
+        }
+    }
+
+    private void sendWithSender(JavaMailSender sender, String toEmail, String subject, String htmlBody) throws Exception {
+        MimeMessage message = sender.createMimeMessage();
+        MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
+        String fromSender = (username != null && !username.isBlank()) ? username : "noreply@fview.website";
+        helper.setFrom(fromSender, "FinView Security Gateway");
+        helper.setTo(toEmail);
+        helper.setSubject(subject);
+        helper.setText(htmlBody, true);
+        sender.send(message);
+    }
+
+    private boolean sendViaBrevo(String toEmail, String subject, String htmlBody) {
+        try {
+            String senderEmail = (brevoFrom != null && !brevoFrom.isBlank())
+                    ? brevoFrom.trim()
+                    : ((username != null && !username.isBlank()) ? username.trim() : "noreply@fview.website");
+            String json = new ObjectMapper().writeValueAsString(Map.of(
+                    "sender", Map.of("name", "FinView Security Gateway", "email", senderEmail),
+                    "to", new Object[]{Map.of("email", toEmail)},
+                    "subject", subject,
+                    "htmlContent", htmlBody
+            ));
+
+            HttpClient client = HttpClient.newBuilder()
+                    .connectTimeout(Duration.ofSeconds(5))
+                    .build();
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(URI.create("https://api.brevo.com/v3/smtp/email"))
+                    .timeout(Duration.ofSeconds(10))
+                    .header("api-key", brevoApiKey.trim())
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(json))
+                    .build();
+            HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() >= 200 && response.statusCode() < 300) {
+                log.info("Password Reset OTP email dispatched via Brevo HTTPS API to {}", toEmail);
+                return true;
+            }
+            log.error("Brevo API returned HTTP {} for {}: {}", response.statusCode(), toEmail, response.body());
+            return false;
+        } catch (Exception ex) {
+            log.error("Brevo HTTPS email dispatch failed for {}: {}", toEmail, ex.getMessage());
             return false;
         }
     }

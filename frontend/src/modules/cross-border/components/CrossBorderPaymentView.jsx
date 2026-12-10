@@ -2143,18 +2143,6 @@ function SandboxSuccessModalContent({ txData }) {
             {txData.payoutMethod || txData.settlement || "FEDWIRE"}
           </span>
         </div>
-        <div className="pom-item">
-          <span className="pom-item-label">Provider Name</span>
-          <span className="pom-item-val">
-            {txData.sandboxProvider || txData.providerName || "Local Mock Simulation Provider"}
-          </span>
-        </div>
-        <div className="pom-item">
-          <span className="pom-item-label">Environment Mode</span>
-          <span className="pom-item-val mono-cell">
-            {txData.environmentMode || "MOCK_SIMULATION"}
-          </span>
-        </div>
       </div>
 
       {/* Transaction Risk Assessment */}

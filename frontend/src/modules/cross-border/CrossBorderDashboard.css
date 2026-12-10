@@ -2907,6 +2907,7 @@ tr.infeasible-row {
 }
 
 .ledger-search-box {
+  position: relative;
   display: flex;
   align-items: center;
   background: #F8FAFC;

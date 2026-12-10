@@ -112,7 +112,7 @@ export function DashboardView({
   if (loading && transactions.length === 0 && !metrics) {
     return (
       <div className="view-content">
-        <LoadingSpinner text="Aggregating live banking metrics from MongoDB..." center />
+        <LoadingSpinner text="Loading Your Data" center />
       </div>
     );
   }

@@ -244,7 +244,7 @@ export function TransactionHistoryView({
         {/* Search & Filters Bar */}
         <div className="ledger-controls-bar">
           <div className="ledger-search-box">
-            <Search size={16} className="search-icon" />
+            <Search size={16} style={{ color: "var(--text-muted)", flexShrink: 0 }} />
             <input
               type="text"
               className="ledger-search-input"
@@ -506,20 +506,8 @@ export function TransactionHistoryView({
           }
         >
           <div className="tx-detail-modal-body">
-            {/* Mode Banner */}
+            {/* Status Banner */}
             <div className="tx-modal-banner">
-              <div className="tx-modal-banner-item">
-                <span className="modal-label">Environment Mode</span>
-                <span className="modal-val bold">
-                  {selectedTx.environmentMode || "MOCK_SIMULATION"}
-                </span>
-              </div>
-              <div className="tx-modal-banner-item">
-                <span className="modal-label">Provider Name</span>
-                <span className="modal-val">
-                  {selectedTx.providerName || "Wise Sandbox / Mock Provider"}
-                </span>
-              </div>
               <div className="tx-modal-banner-item">
                 <span className="modal-label">Status</span>
                 <StatusBadge status={selectedTx.status || selectedTx.paymentStatus} />
