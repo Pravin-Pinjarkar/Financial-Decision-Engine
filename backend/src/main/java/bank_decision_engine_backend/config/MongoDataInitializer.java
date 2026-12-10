@@ -77,17 +77,25 @@ public class MongoDataInitializer implements CommandLineRunner {
 
     @Override
     public void run(String... args) {
-        try {
-            verifyConnectionAndEnsureCollections();
-            createRequiredIndexes();
-            initRoutes();
-            initSettlementOptions();
-            initSettings();
-            initBaselineRisks();
-            migrateLegacyTransactions();
-        } catch (Exception e) {
-            System.err.println("[FinDecision][DataInitializer] Non-fatal init notice: " + e.getMessage());
-        }
+        long dispatchStart = System.currentTimeMillis();
+        System.out.println("[Startup][MongoDataInitializer] Scheduling non-blocking MongoDB initialization...");
+        java.util.concurrent.CompletableFuture.runAsync(() -> {
+            long start = System.currentTimeMillis();
+            try {
+                verifyConnectionAndEnsureCollections();
+                createRequiredIndexes();
+                initRoutes();
+                initSettlementOptions();
+                initSettings();
+                initBaselineRisks();
+                migrateLegacyTransactions();
+                System.out.println("[Startup][MongoDataInitializer] Completed in " + (System.currentTimeMillis() - start) + " ms");
+            } catch (Exception e) {
+                System.err.println("[FinDecision][DataInitializer] Non-fatal init notice after "
+                        + (System.currentTimeMillis() - start) + " ms: " + e.getMessage());
+            }
+        });
+        System.out.println("[Startup][MongoDataInitializer] Runner handed off in " + (System.currentTimeMillis() - dispatchStart) + " ms");
     }
 
     private void verifyConnectionAndEnsureCollections() {

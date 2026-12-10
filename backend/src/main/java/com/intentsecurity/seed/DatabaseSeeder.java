@@ -24,7 +24,9 @@ public class DatabaseSeeder implements CommandLineRunner {
 
     @Override
     public void run(String... args) throws Exception {
+        long t0 = System.currentTimeMillis();
         if (assessmentRepository.count() > 0) {
+            System.out.println("[Startup][DatabaseSeeder] Existing assessments detected in " + (System.currentTimeMillis() - t0) + " ms; skipping seed.");
             return;
         }
 

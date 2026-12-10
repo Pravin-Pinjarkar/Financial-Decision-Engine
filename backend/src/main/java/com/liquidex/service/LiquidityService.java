@@ -33,16 +33,22 @@ public class LiquidityService {
 
     @PostConstruct
     public void seedBranchesIfEmpty() {
-        if (branchRepository.count() == 0) {
-            List<BranchDocument> defaultBranches = Arrays.asList(
-                    new BranchDocument(null, "Mumbai", 4120.0, 1800.0),
-                    new BranchDocument(null, "Delhi", 1150.0, 1400.0),
-                    new BranchDocument(null, "Pune", 1240.0, 900.0),
-                    new BranchDocument(null, "Bengaluru", 1980.0, 1200.0),
-                    new BranchDocument(null, "Chennai", 1010.0, 1050.0)
-            );
-            defaultBranches.forEach(b -> b.setBankId(com.finview.platform.security.BankContext.DEFAULT_BANK_ID));
-            branchRepository.saveAll(defaultBranches);
+        long t0 = System.currentTimeMillis();
+        try {
+            if (branchRepository.count() == 0) {
+                List<BranchDocument> defaultBranches = Arrays.asList(
+                        new BranchDocument(null, "Mumbai", 4120.0, 1800.0),
+                        new BranchDocument(null, "Delhi", 1150.0, 1400.0),
+                        new BranchDocument(null, "Pune", 1240.0, 900.0),
+                        new BranchDocument(null, "Bengaluru", 1980.0, 1200.0),
+                        new BranchDocument(null, "Chennai", 1010.0, 1050.0)
+                );
+                defaultBranches.forEach(b -> b.setBankId(com.finview.platform.security.BankContext.DEFAULT_BANK_ID));
+                branchRepository.saveAll(defaultBranches);
+            }
+            System.out.println("[Startup][LiquidityService] @PostConstruct seed check completed in " + (System.currentTimeMillis() - t0) + " ms");
+        } catch (Exception e) {
+            System.err.println("[Startup][LiquidityService] Non-fatal seed notice: " + e.getMessage());
         }
     }
 

@@ -77,6 +77,25 @@ public class FinviewSeedService implements CommandLineRunner {
 
     @Override
     public void run(String... args) {
+        long start = System.currentTimeMillis();
+        try {
+            boolean alreadySeeded = bankRepository.count() > 0 && userRepository.count() > 0;
+            if (alreadySeeded) {
+                log.info("[Startup][FinviewSeedService] Existing banks/users detected in {} ms; running backfill/verification asynchronously.",
+                        System.currentTimeMillis() - start);
+                java.util.concurrent.CompletableFuture.runAsync(this::runSeedTasksSafely);
+                return;
+            }
+            runSeedTasksSafely();
+            log.info("[Startup][FinviewSeedService] Synchronous initial seed completed in {} ms",
+                    System.currentTimeMillis() - start);
+        } catch (Exception e) {
+            log.warn("FinView platform seed notice (non-fatal if running offline tests): {}", e.getMessage());
+        }
+    }
+
+    private void runSeedTasksSafely() {
+        long t0 = System.currentTimeMillis();
         try {
             seedBanks();
             seedUsers();
@@ -84,6 +103,8 @@ public class FinviewSeedService implements CommandLineRunner {
             seedDistinctBankBData();
             seedAlertsIfEmpty("BANK-A");
             seedAlertsIfEmpty("BANK-B");
+            log.info("[Startup][FinviewSeedService] Seed & backfill tasks completed in {} ms",
+                    System.currentTimeMillis() - t0);
         } catch (Exception e) {
             log.warn("FinView platform seed notice (non-fatal if running offline tests): {}", e.getMessage());
         }

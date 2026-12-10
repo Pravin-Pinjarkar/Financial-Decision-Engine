@@ -27,8 +27,14 @@ public class SimplexDemoModelService {
 
     @PostConstruct
     public void seedDemoModelsIfEmpty() {
-        if (repository.count() == 0) {
-            seedFourDemoModels();
+        long t0 = System.currentTimeMillis();
+        try {
+            if (repository.count() == 0) {
+                seedFourDemoModels();
+            }
+            System.out.println("[Startup][SimplexDemoModelService] @PostConstruct seed check completed in " + (System.currentTimeMillis() - t0) + " ms");
+        } catch (Exception e) {
+            System.err.println("[Startup][SimplexDemoModelService] Non-fatal seed notice: " + e.getMessage());
         }
     }
 
