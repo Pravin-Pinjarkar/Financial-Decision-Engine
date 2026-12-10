@@ -141,6 +141,13 @@ export default function CrossBorderDashboard() {
     loadProviderStatus(false);
     loadDashboardMetrics(false);
 
+    const onXbUpdated = () => {
+      loadRisks(true);
+      loadTransactions(true);
+      loadDashboardMetrics(true);
+    };
+    window.addEventListener("finview:xb-updated", onXbUpdated);
+
     const interval = setInterval(() => {
       checkHealth(true);
       loadProviderStatus(true);
@@ -148,7 +155,10 @@ export default function CrossBorderDashboard() {
       loadTransactions(true);
       loadDashboardMetrics(true);
     }, 10000);
-    return () => clearInterval(interval);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener("finview:xb-updated", onXbUpdated);
+    };
   }, [checkHealth, loadTransactions, loadRisks, loadMarket, loadProviderStatus, loadDashboardMetrics]);
 
   // Manual refresh handler

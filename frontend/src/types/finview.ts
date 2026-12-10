@@ -57,7 +57,12 @@ export interface HistoricalAnalysis {
   historicalAverage: number;
   appliedMultiplier: number;
   calculatedThreshold: number;
+  highThreshold?: number;
   currentPaymentAmount: number;
+  historicalThresholdExceeded?: boolean;
+  historicalRiskSeverity?: 'LOW' | 'MEDIUM' | 'HIGH' | string;
+  complianceDecision?: string;
+  paymentExecutionStatus?: string;
   riskResult: string;
   explanation: string;
 }

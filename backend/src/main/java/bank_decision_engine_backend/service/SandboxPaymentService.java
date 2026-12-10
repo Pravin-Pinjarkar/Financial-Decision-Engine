@@ -120,6 +120,45 @@ public class SandboxPaymentService {
                 statusEventRepository.save(event);
             } catch (Exception ignored) {}
 
+            // Persist the held transaction in cross_border_transactions so Transaction History
+            // shows UNDER_REVIEW / PENDING and Payment Officer approval can execute it cleanly.
+            String heldStatus = riskResult.isBlocked() ? "BLOCKED" : "PENDING";
+            String heldDecision = riskResult.isBlocked() ? "BLOCKED" : "UNDER_REVIEW";
+            BigDecimal heldFxRate = (req.fxRate() != null && req.fxRate().compareTo(BigDecimal.ZERO) > 0)
+                    ? req.fxRate() : new BigDecimal("83.10");
+            BigDecimal heldRecAmt = req.amountInr().divide(heldFxRate, 2, RoundingMode.HALF_UP);
+            String heldMaskedAcct = maskAccountNumber(req.recipientAccountNumber());
+            String heldMaskedRout = maskRoutingNumber(req.recipientRoutingNumber());
+            String heldRecRef = "REC-US-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+            String heldRiskSeverity = (riskResult.primaryRisk() != null && riskResult.primaryRisk().getSeverity() != null)
+                    ? riskResult.primaryRisk().getSeverity().toUpperCase() : "MEDIUM";
+            String heldAssessmentId = (riskResult.primaryRisk() != null && riskResult.primaryRisk().getAssessmentId() != null)
+                    ? riskResult.primaryRisk().getAssessmentId() : "";
+            SandboxPaymentResponse heldResponse = new SandboxPaymentResponse(
+                    reference, heldStatus, "HELD_FOR_COMPLIANCE", sandboxProvider.providerLabel(),
+                    req.amountInr(), "INR", heldRecAmt, "USD", heldFxRate,
+                    req.transferFee(), req.intermediaryFee(),
+                    req.routeId(), req.routeName(), req.routePath(), req.settlement(),
+                    req.sourceBank(), req.destinationBank(), req.paymentPurpose(),
+                    LocalDateTime.now(), List.of(),
+                    riskResult.primaryRisk() != null ? riskResult.primaryRisk().getExplanation() : "Held for compliance review",
+                    req.senderName() != null ? req.senderName() : "Acme Corp India Private Limited",
+                    req.senderKycStatus() != null ? req.senderKycStatus() : "YES",
+                    req.senderAccountRef() != null ? req.senderAccountRef() : "Bank Account",
+                    req.recipientName() != null ? req.recipientName() : "Beneficiary",
+                    req.recipientType() != null ? req.recipientType() : "BUSINESS",
+                    req.recipientBankName() != null ? req.recipientBankName() : req.destinationBank(),
+                    heldMaskedAcct, heldMaskedRout,
+                    req.recipientAddress() != null ? req.recipientAddress() : "",
+                    req.payoutMethod() != null ? req.payoutMethod() : "FEDWIRE",
+                    heldRecRef, heldRiskSeverity, heldDecision, null
+            );
+            try {
+                persistCrossBorderTransaction(
+                        heldResponse, null, null, heldDecision,
+                        heldAssessmentId.isEmpty() ? List.of() : List.of(heldAssessmentId));
+            } catch (Exception ignored) {}
+
             String explanation = (riskResult.primaryRisk() != null && riskResult.primaryRisk().getExplanation() != null)
                     ? riskResult.primaryRisk().getExplanation()
                     : "Payment flagged by compliance risk gate.";
@@ -328,12 +367,12 @@ public class SandboxPaymentService {
                 riskDetails.isEmpty() ? null : riskDetails
         );
 
-        // 10. Persist to cross_border_transactions collection
+        // 10. Persist to cross_border_transactions collection (riskDecision = APPROVED when pre-flight passed)
         persistCrossBorderTransaction(
                 response,
                 quoteResult.quoteId(),
                 providerResult.providerRef(),
-                riskSeverity,
+                "APPROVED",
                 (primaryRisk != null ? List.of(primaryRisk.getAssessmentId()) : List.of())
         );
 
@@ -344,6 +383,138 @@ public class SandboxPaymentService {
         scheduleAutomaticMockSimulation(response.paymentReference(), req.mockScenario(), req.recipientName(), req.paymentPurpose());
 
         return response;
+    }
+
+    /**
+     * Executes a held payment after Payment Officer approval:
+     * UNDER_REVIEW -> APPROVED -> PROCESSING -> SANDBOX_COMPLETED (or FAILED on provider error).
+     * Idempotent: repeated calls on SANDBOX_COMPLETED or PROCESSING do not duplicate execution.
+     */
+    public CrossBorderTransactionEntity executeApprovedPayment(String paymentReference, String reviewer) {
+        CrossBorderTransactionEntity tx = crossBorderTxRepository.findByPaymentReference(paymentReference)
+                .orElseThrow(() -> new IllegalArgumentException("Transaction not found: " + paymentReference));
+
+        String curStatus = tx.getPaymentStatus() != null ? tx.getPaymentStatus().toUpperCase() : "PENDING";
+        if ("SANDBOX_COMPLETED".equals(curStatus) || "COMPLETED".equals(curStatus)) {
+            tx.setRiskDecision("APPROVED");
+            return crossBorderTxRepository.save(tx);
+        }
+        if ("PROCESSING".equals(curStatus)) {
+            return tx;
+        }
+
+        LocalDateTime now = LocalDateTime.now();
+        tx.setRiskDecision("APPROVED");
+        tx.setPaymentStatus("PROCESSING");
+        tx.setUpdatedAt(now);
+        tx.setFailureReason(null);
+        crossBorderTxRepository.save(tx);
+
+        recordStatusEvent(paymentReference, curStatus, "PROCESSING", "OFFICER_APPROVAL",
+                "Approved by " + (reviewer != null ? reviewer : "Payment Officer") + "; submitted to sandbox provider.", null);
+
+        try {
+            BigDecimal fxRate = (tx.getFxRate() != null && tx.getFxRate().compareTo(BigDecimal.ZERO) > 0)
+                    ? tx.getFxRate() : new BigDecimal("83.10");
+            Map<String, String> beneficiaryMap = new HashMap<>();
+            beneficiaryMap.put("targetAccount", tx.getMaskedAccountNumber() != null ? tx.getMaskedAccountNumber() : "XXXX");
+            beneficiaryMap.put("routingNumber", tx.getMaskedRoutingNumber() != null ? tx.getMaskedRoutingNumber() : "XXXX");
+            beneficiaryMap.put("recipientName", tx.getBeneficiaryName() != null ? tx.getBeneficiaryName() : "Beneficiary");
+            beneficiaryMap.put("destinationBank", tx.getDestinationBank() != null ? tx.getDestinationBank() : "US Bank");
+            beneficiaryMap.put("payoutMethod", tx.getPayoutMethod() != null ? tx.getPayoutMethod() : "FEDWIRE");
+
+            SandboxPaymentProvider.SandboxSubmitResult submitRes = sandboxProvider.submit(
+                    paymentReference, tx.getPrincipalAmount(),
+                    tx.getSourceCurrency() != null ? tx.getSourceCurrency() : "INR",
+                    tx.getDestinationCurrency() != null ? tx.getDestinationCurrency() : "USD",
+                    fxRate, tx.getSelectedRouteId(), beneficiaryMap);
+
+            tx.setProviderReference(submitRes.providerRef());
+            String providerStatus = submitRes.status() != null ? submitRes.status().toUpperCase() : "PROCESSING";
+            if ("PROCESSING".equals(providerStatus) && "MOCK_SIMULATION".equalsIgnoreCase(sandboxProvider.getProviderMode())) {
+                SandboxPaymentProvider.SandboxSubmitResult settled =
+                        sandboxProvider.simulateTransition(paymentReference, "SANDBOX_COMPLETED");
+                providerStatus = settled.status();
+                tx.setProviderReference(settled.providerRef());
+                tx.setPaymentStatus(providerStatus);
+                tx.setSettledAt(LocalDateTime.now());
+                tx.setConfirmedRecipientAmount(tx.getEstimatedRecipientAmount());
+                tx.setUpdatedAt(LocalDateTime.now());
+                crossBorderTxRepository.save(tx);
+                recordStatusEvent(paymentReference, "PROCESSING", providerStatus, "SANDBOX_PROVIDER",
+                        settled.message(), settled.providerRef());
+            } else if ("SANDBOX_COMPLETED".equals(providerStatus) || "COMPLETED".equals(providerStatus)) {
+                tx.setPaymentStatus("SANDBOX_COMPLETED");
+                tx.setSettledAt(LocalDateTime.now());
+                tx.setConfirmedRecipientAmount(tx.getEstimatedRecipientAmount());
+                tx.setUpdatedAt(LocalDateTime.now());
+                crossBorderTxRepository.save(tx);
+                recordStatusEvent(paymentReference, "PROCESSING", "SANDBOX_COMPLETED", "SANDBOX_PROVIDER",
+                        submitRes.message(), submitRes.providerRef());
+            } else if ("SANDBOX_FAILED".equals(providerStatus) || "FAILED".equals(providerStatus)) {
+                tx.setPaymentStatus("FAILED");
+                tx.setFailedAt(LocalDateTime.now());
+                tx.setFailureReason(submitRes.message());
+                tx.setUpdatedAt(LocalDateTime.now());
+                crossBorderTxRepository.save(tx);
+                recordStatusEvent(paymentReference, "PROCESSING", "FAILED", "SANDBOX_PROVIDER",
+                        submitRes.message(), submitRes.providerRef());
+            } else {
+                tx.setPaymentStatus(providerStatus);
+                tx.setUpdatedAt(LocalDateTime.now());
+                crossBorderTxRepository.save(tx);
+            }
+        } catch (Exception ex) {
+            tx.setRiskDecision("APPROVED");
+            tx.setPaymentStatus("FAILED");
+            tx.setFailedAt(LocalDateTime.now());
+            tx.setFailureReason(ex.getMessage() != null ? ex.getMessage() : "Sandbox provider execution failed.");
+            tx.setUpdatedAt(LocalDateTime.now());
+            crossBorderTxRepository.save(tx);
+            recordStatusEvent(paymentReference, "PROCESSING", "FAILED", "SANDBOX_PROVIDER",
+                    tx.getFailureReason(), null);
+        }
+        return tx;
+    }
+
+    public CrossBorderTransactionEntity retryApprovedPayment(String paymentReference, String reviewer) {
+        CrossBorderTransactionEntity tx = crossBorderTxRepository.findByPaymentReference(paymentReference)
+                .orElseThrow(() -> new IllegalArgumentException("Transaction not found: " + paymentReference));
+        if (!"APPROVED".equalsIgnoreCase(tx.getRiskDecision())) {
+            throw new IllegalStateException("Cannot retry payment " + paymentReference + " before compliance approval.");
+        }
+        String st = tx.getPaymentStatus() != null ? tx.getPaymentStatus().toUpperCase() : "";
+        if (!"FAILED".equals(st) && !"SANDBOX_FAILED".equals(st)) {
+            throw new IllegalStateException("Only FAILED payments can be retried (current status: " + st + ").");
+        }
+        return executeApprovedPayment(paymentReference, reviewer);
+    }
+
+    public CrossBorderTransactionEntity rejectHeldPayment(String paymentReference, String notes, String reviewer) {
+        Optional<CrossBorderTransactionEntity> opt = crossBorderTxRepository.findByPaymentReference(paymentReference);
+        if (opt.isEmpty()) return null;
+        CrossBorderTransactionEntity tx = opt.get();
+        String prev = tx.getPaymentStatus() != null ? tx.getPaymentStatus() : "PENDING";
+        tx.setRiskDecision("REJECTED");
+        tx.setPaymentStatus("REJECTED");
+        tx.setFailureReason(notes != null && !notes.isBlank() ? notes : "Rejected by Payment Officer");
+        tx.setUpdatedAt(LocalDateTime.now());
+        CrossBorderTransactionEntity saved = crossBorderTxRepository.save(tx);
+        recordStatusEvent(paymentReference, prev, "REJECTED", "OFFICER_REJECTION",
+                "Rejected by " + (reviewer != null ? reviewer : "Payment Officer")
+                        + (notes != null && !notes.isBlank() ? ": " + notes : ""),
+                null);
+        return saved;
+    }
+
+    private void recordStatusEvent(String ref, String prevStatus, String newStatus, String source, String desc, String providerRef) {
+        try {
+            PaymentStatusEventEntity evt = new PaymentStatusEventEntity(
+                    "EVT-" + UUID.randomUUID().toString().substring(0, 8),
+                    ref, prevStatus, newStatus, source, desc, providerRef, LocalDateTime.now());
+            evt.setBankId(BankContext.resolveBankIdOrDefault("BANK-A"));
+            statusEventRepository.save(evt);
+        } catch (Exception ignored) {}
     }
 
     /**

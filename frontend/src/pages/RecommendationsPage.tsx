@@ -109,6 +109,7 @@ export default function RecommendationsPage({
         modifiedParameters,
       });
       setSelected(null);
+      window.dispatchEvent(new CustomEvent('finview:xb-updated'));
       load(false);
     } catch (err: any) {
       setError(err?.message || 'Failed to submit decision');
@@ -274,6 +275,24 @@ export default function RecommendationsPage({
                               <span className="text-[10px] text-slate-500 uppercase block">Current Payment</span>
                               <strong className="text-slate-900 font-mono">
                                 ₹{Number(item.historicalAnalysis.currentPaymentAmount || 0).toLocaleString()}
+                              </strong>
+                            </div>
+                            <div className="bg-white border border-slate-200 rounded-lg p-2.5">
+                              <span className="text-[10px] text-slate-500 uppercase block">Threshold Exceeded</span>
+                              <strong className={`font-mono ${item.historicalAnalysis.historicalThresholdExceeded ? 'text-red-700' : 'text-emerald-700'}`}>
+                                {item.historicalAnalysis.historicalThresholdExceeded ? 'YES' : 'NO'}
+                              </strong>
+                            </div>
+                            <div className="bg-white border border-slate-200 rounded-lg p-2.5">
+                              <span className="text-[10px] text-slate-500 uppercase block">Historical Risk</span>
+                              <strong className="text-slate-900">
+                                {item.historicalAnalysis.historicalRiskSeverity || 'LOW'}
+                              </strong>
+                            </div>
+                            <div className="bg-white border border-slate-200 rounded-lg p-2.5">
+                              <span className="text-[10px] text-slate-500 uppercase block">Compliance / Execution</span>
+                              <strong className="text-slate-900">
+                                {item.historicalAnalysis.complianceDecision || 'REVIEW'} / {item.historicalAnalysis.paymentExecutionStatus || 'PENDING'}
                               </strong>
                             </div>
                           </div>

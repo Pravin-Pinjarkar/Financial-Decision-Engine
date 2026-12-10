@@ -738,7 +738,7 @@ public class RiskManagementService {
         List<Map<String, Object>> prevTx = new ArrayList<>();
         BigDecimal total = BigDecimal.ZERO;
         for (CrossBorderTransactionEntity t : history) {
-            BigDecimal amt = t.getPrincipalAmount() != null ? t.getPrincipalAmount() : BigDecimal.ZERO;
+            BigDecimal amt = normalizeAmountToInr(t);
             total = total.add(amt);
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("paymentReference", t.getPaymentReference() != null ? t.getPaymentReference() : t.getTransactionId());
@@ -755,9 +755,30 @@ public class RiskManagementService {
         BigDecimal threshold = count > 0
                 ? avg.multiply(BigDecimal.valueOf(unusualAmountMultiplier)).setScale(2, RoundingMode.HALF_UP)
                 : ("RULE-NEW-CUSTOMER-HIGH-VALUE".equals(ruleId) ? newCustomerReviewThresholdInr : null);
+        BigDecimal highThreshold = count > 0
+                ? avg.multiply(BigDecimal.valueOf(highAmountMultiplier)).setScale(2, RoundingMode.HALF_UP)
+                : null;
+        boolean thresholdExceeded = count > 0 && threshold != null && currentAmount != null
+                && currentAmount.compareTo(threshold) > 0;
+        boolean highThresholdExceeded = count > 0 && highThreshold != null && currentAmount != null
+                && currentAmount.compareTo(highThreshold) > 0;
+        String historicalRiskSeverity = count == 0
+                ? "LOW"
+                : (highThresholdExceeded ? "HIGH" : (thresholdExceeded ? "MEDIUM" : "LOW"));
         String baselineType = count > 0
                 ? "HISTORICAL_BASELINE"
-                : ("RULE-NEW-CUSTOMER-HIGH-VALUE".equals(ruleId) ? "NEW_CUSTOMER_BASELINE" : "INSUFFICIENT_HISTORY");
+                : "NEW_CUSTOMER_BASELINE";
+
+        String execStatus = "PENDING";
+        String complianceDecision = "REVIEW";
+        if (paymentReference != null && !paymentReference.isBlank() && txRepository != null) {
+            Optional<CrossBorderTransactionEntity> txOpt = txRepository.findByPaymentReference(paymentReference);
+            if (txOpt.isPresent()) {
+                CrossBorderTransactionEntity tx = txOpt.get();
+                if (tx.getPaymentStatus() != null) execStatus = tx.getPaymentStatus();
+                if (tx.getRiskDecision() != null) complianceDecision = tx.getRiskDecision();
+            }
+        }
 
         Map<String, Object> analysis = new LinkedHashMap<>();
         analysis.put("transactionsConsidered", count);
@@ -767,7 +788,12 @@ public class RiskManagementService {
         analysis.put("baselineType", baselineType);
         analysis.put("appliedMultiplier", unusualAmountMultiplier);
         analysis.put("calculatedThreshold", threshold);
+        analysis.put("highThreshold", highThreshold);
         analysis.put("currentPaymentAmount", currentAmount != null ? currentAmount : BigDecimal.ZERO);
+        analysis.put("historicalThresholdExceeded", thresholdExceeded);
+        analysis.put("historicalRiskSeverity", historicalRiskSeverity);
+        analysis.put("complianceDecision", complianceDecision);
+        analysis.put("paymentExecutionStatus", execStatus);
         analysis.put("riskResult", (severity != null ? severity : "MEDIUM") + " — " + (ruleId != null ? ruleId : "RISK_FLAG"));
         analysis.put("explanation", "RULE-UNUSUAL-AMOUNT".equals(ruleId)
                 ? "The current transaction amount exceeds the configured " + unusualAmountMultiplier
@@ -887,12 +913,15 @@ public class RiskManagementService {
                         ? history.stream().anyMatch(t -> recipientName.equalsIgnoreCase(t.getBeneficiaryName()))
                         : history.stream().anyMatch(t -> destBank.equalsIgnoreCase(t.getDestinationBank()));
                 if (!seenBefore && req.amountInr().compareTo(new BigDecimal("250000")) > 0) {
+                    String benExplanation = "Historical Threshold Exceeded: NO (INR "
+                            + req.amountInr().toPlainString() + " <= 3x Baseline INR " + threshold3x.toPlainString()
+                            + "). Independent compliance rule: First-time beneficiary or destination institution ['"
+                            + (!recipientName.isEmpty() ? recipientName : destBank)
+                            + "'] requires manual verification.";
                     PaymentRiskAssessmentEntity benRisk = buildRiskEntity(
-                            bankId, ref, req.senderName(), "RULE-NEW-BENEFICIARY", "New Beneficiary / Destination",
+                            bankId, ref, resolvedCustomerId, "RULE-NEW-BENEFICIARY", "New Beneficiary / Destination",
                             "MEDIUM", 48, "REVIEW", stage, "PRE_TRANSACTION", false, "UNDER_REVIEW",
-                            "First-time beneficiary or destination institution ['"
-                                    + (!recipientName.isEmpty() ? recipientName : destBank)
-                                    + "'] for transfer above INR 250,000. Additional verification recommended.",
+                            benExplanation,
                             req.amountInr());
                     attachHistoricalSnapshot(benRisk, history);
                     benRisk.setRecommendedAction("Verify beneficiary onboarding and destination bank details.");
@@ -965,7 +994,27 @@ public class RiskManagementService {
         entity.setResolvedAt(LocalDateTime.now());
 
         PaymentRiskAssessmentEntity saved = riskRepository.save(entity);
+        resolveRisksForTransaction(entity.getTransactionReference(), action, notes, reviewer);
         return Optional.of(toResponse(saved));
+    }
+
+    public int resolveRisksForTransaction(String paymentReference, String action, String notes, String reviewer) {
+        if (paymentReference == null || paymentReference.isBlank()) return 0;
+        String resolvedStatus = action != null ? action.toUpperCase() : "RESOLVED";
+        String resolvedBy = (reviewer != null && !reviewer.isBlank()) ? reviewer : "Compliance Officer";
+        LocalDateTime now = LocalDateTime.now();
+        int updated = 0;
+        for (PaymentRiskAssessmentEntity item : riskRepository.findByTransactionReference(paymentReference)) {
+            if ("UNDER_REVIEW".equalsIgnoreCase(item.getResolutionStatus())) {
+                item.setResolutionStatus(resolvedStatus);
+                item.setResolutionNotes(notes);
+                item.setResolvedBy(resolvedBy);
+                item.setResolvedAt(now);
+                riskRepository.save(item);
+                updated++;
+            }
+        }
+        return updated;
     }
 
     private PaymentRisk toPaymentRisk(PaymentRiskAssessmentEntity e) {

@@ -162,4 +162,42 @@ class RiskManagementHistoryTest {
         assertTrue(kycResult.isBlocked());
         assertEquals("RULE-KYC-INCOMPLETE", kycResult.primaryRisk().getRuleId());
     }
+
+    @Test
+    void actualFourTransactionBaselineDoesNotClassify700kAsHigh() {
+        List<CrossBorderTransactionEntity> txs = List.of(
+                buildTx("SBX-H1", "CUST-A-1001", new BigDecimal("650000"), "SANDBOX_COMPLETED", "Acme US"),
+                buildTx("SBX-H2", "CUST-A-1001", new BigDecimal("400000"), "SANDBOX_COMPLETED", "Acme US"),
+                buildTx("SBX-H3", "CUST-A-1001", new BigDecimal("200000"), "COMPLETED", "Acme US"),
+                buildTx("SBX-H4", "CUST-A-1001", new BigDecimal("100000"), "COMPLETED", "Acme US")
+        );
+        when(txRepository.findAllByOrderByCreatedAtDesc()).thenReturn(txs);
+
+        // Total = 1,350,000, Count = 4, Avg = 337,500, 3x Threshold = 1,012,500, Current = 700,000
+        var existingBenResult = riskService.evaluatePreFlightRisk(
+                buildRequest(new BigDecimal("700000"), "Acme US", "YES"), "SBX-CURRENT");
+        assertEquals("PASS", existingBenResult.decision());
+        assertEquals("LOW", existingBenResult.primaryRisk().getSeverity());
+        assertEquals(4, existingBenResult.primaryRisk().getHistoricalCount());
+        assertEquals(new BigDecimal("1350000"), existingBenResult.primaryRisk().getHistoricalTotal());
+        assertEquals(new BigDecimal("337500.00"), existingBenResult.primaryRisk().getHistoricalAverage());
+        assertEquals(new BigDecimal("1012500.00"), existingBenResult.primaryRisk().getCalculatedThreshold());
+
+        // First-time beneficiary: independent compliance rule is MEDIUM/REVIEW (never HIGH),
+        // and buildHistoricalAnalysis reports historicalThresholdExceeded = false, historicalRiskSeverity = LOW
+        var newBenResult = riskService.evaluatePreFlightRisk(
+                buildRequest(new BigDecimal("700000"), "New Global Partner", "YES"), "SBX-CURRENT-2");
+        assertEquals("REVIEW", newBenResult.decision());
+        assertEquals("MEDIUM", newBenResult.primaryRisk().getSeverity());
+        assertEquals("RULE-NEW-BENEFICIARY", newBenResult.primaryRisk().getRuleId());
+
+        var analysis = riskService.buildHistoricalAnalysis(
+                "SBX-CURRENT-2", "Alice Corp", new BigDecimal("700000"),
+                "RULE-NEW-BENEFICIARY", "MEDIUM", newBenResult.primaryRisk().getExplanation());
+        assertEquals(4, analysis.get("transactionsConsidered"));
+        assertEquals(new BigDecimal("337500.00"), analysis.get("historicalAverage"));
+        assertEquals(new BigDecimal("1012500.00"), analysis.get("calculatedThreshold"));
+        assertEquals(false, analysis.get("historicalThresholdExceeded"));
+        assertEquals("LOW", analysis.get("historicalRiskSeverity"));
+    }
 }

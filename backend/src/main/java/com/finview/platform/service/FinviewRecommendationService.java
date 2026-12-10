@@ -51,6 +51,8 @@ public class FinviewRecommendationService {
     private final FinviewAuditService auditService;
     private final bank_decision_engine_backend.service.RiskManagementService riskManagementService;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private bank_decision_engine_backend.service.SandboxPaymentService sandboxPaymentService;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.finview.platform.repository.FinviewUserRepository userRepository;
 
     public FinviewRecommendationService(
@@ -515,6 +517,34 @@ public class FinviewRecommendationService {
         doc.setUpdatedAt(now);
 
         RecommendationApprovalDocument saved = approvalRepository.save(doc);
+
+        if ("CROSS_BORDER".equalsIgnoreCase(saved.getModule()) && recommendationKey.startsWith("XB-")) {
+            String assessmentId = recommendationKey.substring(3);
+            String reviewer = principal.getDisplayName() != null && !principal.getDisplayName().isBlank()
+                    ? principal.getDisplayName() : principal.getEmail();
+            String txRef = null;
+            if (riskManagementService != null) {
+                var resolved = riskManagementService.resolveRisk(assessmentId, normalizedStatus, request.notes(), reviewer);
+                if (resolved.isPresent()) {
+                    txRef = resolved.get().transactionReference();
+                }
+            }
+            if (txRef == null && target.get("explainabilityFactors") instanceof List<?> factors) {
+                for (Object f : factors) {
+                    if (f instanceof Map<?, ?> fm && "Payment Reference".equals(fm.get("factor"))) {
+                        txRef = String.valueOf(fm.get("value"));
+                        break;
+                    }
+                }
+            }
+            if (txRef != null && !txRef.isBlank() && sandboxPaymentService != null) {
+                if ("APPROVED".equalsIgnoreCase(normalizedStatus)) {
+                    sandboxPaymentService.executeApprovedPayment(txRef, reviewer);
+                } else if ("REJECTED".equalsIgnoreCase(normalizedStatus)) {
+                    sandboxPaymentService.rejectHeldPayment(txRef, request.notes(), reviewer);
+                }
+            }
+        }
 
         auditService.record(
                 saved.getModule(),

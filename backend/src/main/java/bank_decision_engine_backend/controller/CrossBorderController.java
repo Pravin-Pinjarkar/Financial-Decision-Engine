@@ -263,6 +263,20 @@ public class CrossBorderController {
         }
     }
 
+    @PostMapping("/transactions/{reference}/retry")
+    public ResponseEntity<?> retryTransaction(
+            @PathVariable String reference,
+            @org.springframework.security.core.annotation.AuthenticationPrincipal com.finview.platform.security.FinviewPrincipal principal) {
+        try {
+            String reviewer = principal != null ? principal.getDisplayName() : "Payment Officer";
+            return ResponseEntity.ok(sandboxPaymentService.retryApprovedPayment(reference, reviewer));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.status(404).body(Map.of("error", ex.getMessage()));
+        } catch (IllegalStateException ex) {
+            return ResponseEntity.status(409).body(Map.of("error", ex.getMessage()));
+        }
+    }
+
     // =====================================================
     // RECENT FX QUOTES
     // =====================================================
