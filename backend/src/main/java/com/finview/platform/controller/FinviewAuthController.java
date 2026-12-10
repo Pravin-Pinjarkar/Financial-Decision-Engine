@@ -179,6 +179,9 @@ public class FinviewAuthController {
     public ResponseEntity<?> forgotPassword(
             @RequestBody FinviewAuthService.PasswordResetSendRequest request,
             jakarta.servlet.http.HttpServletRequest httpRequest) {
+        String corrId = resolveCorrelationId(httpRequest);
+        org.slf4j.MDC.put("correlationId", corrId);
+        log.info("[AuthFlow] CONTROLLER_ENTERED correlationId={} endpoint=/api/auth/forgot-password", corrId);
         try {
             String forwarded = httpRequest != null ? httpRequest.getHeader("X-Forwarded-For") : null;
             String clientIp = (forwarded != null && !forwarded.isBlank())
@@ -187,14 +190,30 @@ public class FinviewAuthController {
             return ResponseEntity.ok(authService.forgotPassword(request != null ? request.email() : null, clientIp));
         } catch (FinviewAuthService.TooManyRequestsException ex) {
             return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
-                    .body(Map.of("error", "Too Many Requests", "message", ex.getMessage()));
+                    .body(Map.of("error", "Too Many Requests", "correlationId", corrId, "message", ex.getMessage()));
         } catch (IllegalStateException ex) {
             return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
-                    .body(Map.of("error", "Email Delivery Unavailable", "message", ex.getMessage()));
+                    .body(Map.of("error", "Email Delivery Unavailable", "correlationId", corrId, "message", ex.getMessage()));
         } catch (Exception ex) {
             return ResponseEntity.badRequest()
-                    .body(Map.of("error", "Bad Request", "message", ex.getMessage()));
+                    .body(Map.of("error", "Bad Request", "correlationId", corrId, "message", ex.getMessage()));
+        } finally {
+            org.slf4j.MDC.remove("correlationId");
         }
+    }
+
+    private String resolveCorrelationId(jakarta.servlet.http.HttpServletRequest httpRequest) {
+        if (httpRequest != null) {
+            Object attr = httpRequest.getAttribute("finview.correlationId");
+            if (attr instanceof String s && !s.isBlank()) {
+                return s;
+            }
+            String hdr = httpRequest.getHeader("X-Correlation-ID");
+            if (hdr != null && !hdr.isBlank()) {
+                return hdr.trim();
+            }
+        }
+        return java.util.UUID.randomUUID().toString().substring(0, 8);
     }
 
     @PostMapping("/reset-password")

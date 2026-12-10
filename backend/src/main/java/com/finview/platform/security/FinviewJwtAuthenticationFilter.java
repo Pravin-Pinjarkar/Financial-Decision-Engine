@@ -33,7 +33,7 @@ public class FinviewJwtAuthenticationFilter extends OncePerRequestFilter {
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getRequestURI();
         if (path == null) return false;
-        return path.equals("/api/auth/login")
+        boolean skip = path.equals("/api/auth/login")
                 || path.equals("/api/auth/register")
                 || path.equals("/api/auth/banks")
                 || path.equals("/api/auth/forgot-password")
@@ -41,6 +41,17 @@ public class FinviewJwtAuthenticationFilter extends OncePerRequestFilter {
                 || path.startsWith("/api/auth/password-reset/")
                 || path.startsWith("/api/auth/otp/")
                 || path.startsWith("/api/auth/face/");
+        if (skip && (path.equals("/api/auth/forgot-password") || path.startsWith("/api/auth/password-reset/"))) {
+            String corrId = request.getHeader("X-Correlation-ID");
+            if (corrId == null || corrId.isBlank()) {
+                corrId = java.util.UUID.randomUUID().toString().substring(0, 8);
+            }
+            request.setAttribute("finview.correlationId", corrId);
+            org.slf4j.MDC.put("correlationId", corrId);
+            log.info("[AuthFlow] REQUEST_RECEIVED correlationId={} method={} path={}", corrId, request.getMethod(), path);
+            log.info("[AuthFlow] SECURITY_CHECK_PASSED correlationId={} publicEndpoint=true", corrId);
+        }
+        return skip;
     }
 
     @Override

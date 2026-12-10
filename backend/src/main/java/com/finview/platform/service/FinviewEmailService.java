@@ -55,6 +55,26 @@ public class FinviewEmailService {
         this.injectedMailSender = injectedMailSender;
     }
 
+    @jakarta.annotation.PostConstruct
+    public void logEmailConfigStatus() {
+        log.info("[EmailConfig] BREVO_API_KEY configured={}, BREVO_FROM configured={}, RESEND_API_KEY configured={}, SMTP configured={}",
+                brevoApiKey != null && !brevoApiKey.isBlank(),
+                brevoFrom != null && !brevoFrom.isBlank(),
+                resendApiKey != null && !resendApiKey.isBlank(),
+                username != null && !username.isBlank() && password != null && !password.isBlank());
+    }
+
+    private String maskEmail(String email) {
+        if (email == null || !email.contains("@")) return "***";
+        int at = email.indexOf('@');
+        return email.charAt(0) + "***" + email.substring(at);
+    }
+
+    private String corrId() {
+        String id = org.slf4j.MDC.get("correlationId");
+        return (id != null && !id.isBlank()) ? id : "no-corr";
+    }
+
     private JavaMailSender buildSmtpSender(int portOverride, boolean useSsl) {
         if (injectedMailSender != null && !useSsl && portOverride <= 0) {
             return injectedMailSender;
@@ -151,7 +171,9 @@ public class FinviewEmailService {
     }
 
     public boolean sendPasswordResetOtpEmail(String toEmail, String otpCode) {
-        log.info("Dispatching Password Reset OTP email to {} (code generated)", toEmail);
+        String cid = corrId();
+        String maskedTo = maskEmail(toEmail);
+        log.info("[EmailFlow] Preparing Password Reset OTP email correlationId={} recipient={}", cid, maskedTo);
         try {
             String htmlBody = """
                 <!DOCTYPE html>
@@ -186,25 +208,29 @@ public class FinviewEmailService {
             String subject = "FinView Security: Password Reset Verification Code";
 
             if (brevoApiKey != null && !brevoApiKey.isBlank()) {
-                if (sendViaBrevo(toEmail, subject, htmlBody)) {
+                if (sendViaBrevo(toEmail, subject, htmlBody, cid)) {
+                    log.info("[EmailFlow] EMAIL_ACCEPTED correlationId={} transport=BREVO_HTTPS recipient={}", cid, maskedTo);
                     return true;
                 }
+            } else {
+                log.warn("[EmailFlow] BREVO_SKIPPED correlationId={} category=MISSING_API_KEY brevoApiKeyConfigured=false", cid);
             }
 
             if (resendApiKey != null && !resendApiKey.isBlank()) {
                 if (sendViaResend(toEmail, subject, htmlBody)) {
+                    log.info("[EmailFlow] EMAIL_ACCEPTED correlationId={} transport=RESEND_HTTPS recipient={}", cid, maskedTo);
                     return true;
                 }
             }
 
             if (sendViaSmtp(toEmail, subject, htmlBody)) {
-                log.info("Password Reset OTP email successfully dispatched via SMTP to {}", toEmail);
+                log.info("[EmailFlow] EMAIL_ACCEPTED correlationId={} transport=SMTP recipient={}", cid, maskedTo);
                 return true;
             }
-            log.error("All configured email transports failed for Password Reset OTP to {}", toEmail);
+            log.error("[EmailFlow] EMAIL_DELIVERY_FAILED correlationId={} recipient={} reason=ALL_TRANSPORTS_FAILED", cid, maskedTo);
             return false;
         } catch (Exception ex) {
-            log.error("Could not dispatch Password Reset email to {}: {}", toEmail, ex.getMessage());
+            log.error("[EmailFlow] EMAIL_DELIVERY_FAILED correlationId={} recipient={} category=UNEXPECTED_ERROR error={}", cid, maskedTo, ex.getMessage());
             return false;
         }
     }
@@ -243,13 +269,30 @@ public class FinviewEmailService {
         sender.send(message);
     }
 
-    private boolean sendViaBrevo(String toEmail, String subject, String htmlBody) {
+    private boolean sendViaBrevo(String toEmail, String subject, String htmlBody, String cid) {
+        String maskedTo = maskEmail(toEmail);
         try {
-            String senderEmail = (brevoFrom != null && !brevoFrom.isBlank())
-                    ? brevoFrom.trim()
+            String rawFrom = (brevoFrom != null && !brevoFrom.isBlank())
+                    ? brevoFrom.trim().replaceAll("^\"|\"$", "")
                     : ((username != null && !username.isBlank()) ? username.trim() : "noreply@fview.website");
+
+            String senderName = "FinView Security Gateway";
+            String senderEmail = rawFrom;
+            int lt = rawFrom.indexOf('<');
+            int gt = rawFrom.indexOf('>');
+            if (lt >= 0 && gt > lt) {
+                String parsedName = rawFrom.substring(0, lt).trim();
+                if (!parsedName.isBlank()) {
+                    senderName = parsedName;
+                }
+                senderEmail = rawFrom.substring(lt + 1, gt).trim();
+            }
+
+            log.info("[EmailFlow] BREVO_REQUEST_STARTED correlationId={} brevoApiKeyConfigured=true brevoFromConfigured={} sender={}",
+                    cid, brevoFrom != null && !brevoFrom.isBlank(), maskEmail(senderEmail));
+
             String json = new ObjectMapper().writeValueAsString(Map.of(
-                    "sender", Map.of("name", "FinView Security Gateway", "email", senderEmail),
+                    "sender", Map.of("name", senderName, "email", senderEmail),
                     "to", new Object[]{Map.of("email", toEmail)},
                     "subject", subject,
                     "htmlContent", htmlBody
@@ -266,13 +309,40 @@ public class FinviewEmailService {
                     .POST(HttpRequest.BodyPublishers.ofString(json))
                     .build();
             HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
-            if (response.statusCode() >= 200 && response.statusCode() < 300) {
-                log.info("Password Reset OTP email dispatched via Brevo HTTPS API to {}", toEmail);
+            int status = response.statusCode();
+            if (status >= 200 && status < 300) {
+                log.info("[EmailFlow] BREVO_RESPONSE_RECEIVED correlationId={} httpStatus={} category=ACCEPTED recipient={}",
+                        cid, status, maskedTo);
                 return true;
             }
-            log.error("Brevo API returned HTTP {} for {}: {}", response.statusCode(), toEmail, response.body());
+            String category = classifyBrevoFailure(status, response.body());
+            log.error("[EmailFlow] BREVO_RESPONSE_RECEIVED correlationId={} httpStatus={} category={} recipient={} body={}",
+                    cid, status, category, maskedTo, response.body());
             return false;
         } catch (Exception ex) {
+            log.error("[EmailFlow] BREVO_RESPONSE_RECEIVED correlationId={} httpStatus=0 category=PROVIDER_SERVICE_FAILURE recipient={} error={}",
+                    cid, maskedTo, ex.getMessage());
+            return false;
+        }
+    }
+
+    private String classifyBrevoFailure(int status, String body) {
+        String lower = body != null ? body.toLowerCase() : "";
+        if (status == 401 || status == 403 || lower.contains("unauthorized") || lower.contains("key not found")) {
+            return "BREVO_AUTH_FAILED";
+        }
+        if (status == 429) {
+            return "PROVIDER_RATE_LIMITED";
+        }
+        if (status == 400) {
+            if (lower.contains("sender")) return "INVALID_SENDER";
+            return "INVALID_EMAIL_PAYLOAD";
+        }
+        if (status >= 500) {
+            return "PROVIDER_SERVICE_FAILURE";
+        }
+        return "PROVIDER_REJECTED";
+    }
             log.error("Brevo HTTPS email dispatch failed for {}: {}", toEmail, ex.getMessage());
             return false;
         }

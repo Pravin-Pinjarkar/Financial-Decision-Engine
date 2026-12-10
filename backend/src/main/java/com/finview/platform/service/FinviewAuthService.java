@@ -34,6 +34,8 @@ import java.util.regex.Pattern;
 @Service
 public class FinviewAuthService {
 
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(FinviewAuthService.class);
+
     private final FinviewUserRepository userRepo;
     private final BankRepository bankRepo;
     private final PasswordEncoder passwordEncoder;
@@ -635,9 +637,16 @@ public class FinviewAuthService {
             enforceResetRateLimit("ip:" + clientIp.trim(), 10, 900);
         }
 
+        String corrId = org.slf4j.MDC.get("correlationId");
+        if (corrId == null || corrId.isBlank()) {
+            corrId = UUID.randomUUID().toString().substring(0, 8);
+            org.slf4j.MDC.put("correlationId", corrId);
+        }
         String genericMessage = "If an account is registered with that email, a 6-digit verification code has been sent.";
         Optional<FinviewUserDocument> optUser = userRepo.findByEmailIgnoreCase(email);
-        if (optUser.isEmpty() || !optUser.get().isActive()) {
+        boolean activeFound = optUser.isPresent() && optUser.get().isActive();
+        log.info("[AuthFlow] USER_LOOKUP_COMPLETED correlationId={} activeUserFound={}", corrId, activeFound);
+        if (!activeFound) {
             return new PasswordResetSendResponse(true, genericMessage, 60, 600);
         }
 
@@ -656,6 +665,7 @@ public class FinviewAuthService {
         user.setResetTokenHash(null);
         user.setResetTokenExpiresAt(null);
         userRepo.save(user);
+        log.info("[AuthFlow] OTP_GENERATED correlationId={} expiresInSeconds=600", corrId);
 
         boolean dispatched = emailService.sendPasswordResetOtpEmail(user.getEmail(), otp);
         if (!dispatched) {
