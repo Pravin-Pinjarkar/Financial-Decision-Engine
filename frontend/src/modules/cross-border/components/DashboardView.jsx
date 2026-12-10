@@ -18,6 +18,7 @@ import {
 import { StatCard, Card } from "./common/Card";
 import { StatusBadge, RiskBadge } from "./common/Badge";
 import { LoadingSpinner, EmptyState } from "./common/LoadingSpinner";
+import { cleanUserFacingText, formatPaymentStatus } from "../statusFormatter";
 
 export function DashboardView({
   transactions = [],
@@ -411,19 +412,55 @@ export function DashboardView({
               <p className="empty-subtext">No status events logged yet.</p>
             ) : (
               <div className="activity-timeline">
-                {recentEvents.slice(0, 4).map((evt, idx) => (
-                  <div key={evt.eventId || idx} className="timeline-item">
-                    <div className="timeline-marker" />
-                    <div className="timeline-body">
-                      <div className="timeline-header">
-                        <span className="timeline-ref">{evt.transactionReference}</span>
-                        <span className="timeline-status-pill">{evt.newStatus}</span>
+                {recentEvents.slice(0, 4).map((evt, idx) => {
+                  const rawStatus = String(evt.newStatus || "").trim().toUpperCase();
+                  const txCompleted =
+                    recentEvents.some(
+                      (e) =>
+                        e.transactionReference === evt.transactionReference &&
+                        ["SANDBOX_COMPLETED", "COMPLETED", "SETTLED"].includes(
+                          String(e.newStatus || "").trim().toUpperCase()
+                        )
+                    ) ||
+                    transactions.some(
+                      (t) =>
+                        (t.paymentReference || t.transactionId) === evt.transactionReference &&
+                        ["SANDBOX_COMPLETED", "COMPLETED", "SETTLED"].includes(
+                          String(t.paymentStatus || t.status || "").trim().toUpperCase()
+                        )
+                    );
+                  const isProcessDone = rawStatus === "PROCESSING" && txCompleted;
+                  const isPaymentDone =
+                    rawStatus === "SANDBOX_COMPLETED" ||
+                    rawStatus === "COMPLETED" ||
+                    rawStatus === "SETTLED";
+                  const showGreenTick = isProcessDone || isPaymentDone;
+                  const displayStatus = isProcessDone
+                    ? "Process Completed"
+                    : formatPaymentStatus(rawStatus);
+                  const displayDesc = isProcessDone
+                    ? "Payment instruction successfully processed."
+                    : isPaymentDone
+                    ? "Payment settlement successfully completed."
+                    : cleanUserFacingText(evt.description);
+
+                  return (
+                    <div key={evt.eventId || idx} className="timeline-item">
+                      <div className="timeline-marker" />
+                      <div className="timeline-body">
+                        <div className="timeline-header">
+                          <span className="timeline-ref">{evt.transactionReference}</span>
+                          <span className="timeline-status-pill" style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
+                            {showGreenTick && <CheckCircle2 size={13} style={{ color: "#10b981" }} />}
+                            <span>{displayStatus}</span>
+                          </span>
+                        </div>
+                        <p className="timeline-desc">{displayDesc}</p>
+                        <span className="timeline-time">{formatDate(evt.timestamp)}</span>
                       </div>
-                      <p className="timeline-desc">{evt.description}</p>
-                      <span className="timeline-time">{formatDate(evt.timestamp)}</span>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </Card>

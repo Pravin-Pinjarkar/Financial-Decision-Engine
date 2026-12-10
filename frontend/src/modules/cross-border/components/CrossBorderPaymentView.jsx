@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { cleanUserFacingText, formatTimelineEvents } from "../statusFormatter";
 import {
   ArrowRight,
   ShieldCheck,
@@ -66,7 +67,7 @@ function getSandboxStatusConfig(status) {
         color: "var(--color-info-text)",
         bg: "var(--color-info-bg)",
         border: "var(--color-info-border)",
-        label: "Processing",
+        label: "PROCESSING",
       };
     case "SANDBOX_COMPLETED":
       return {
@@ -74,7 +75,7 @@ function getSandboxStatusConfig(status) {
         color: "var(--color-success-text)",
         bg: "var(--color-success-bg)",
         border: "var(--color-success-border)",
-        label: "Sandbox Completed",
+        label: "Payment Completed",
       };
     case "SANDBOX_FAILED":
       return {
@@ -82,7 +83,7 @@ function getSandboxStatusConfig(status) {
         color: "var(--color-danger-text)",
         bg: "var(--color-danger-bg)",
         border: "var(--color-danger-border)",
-        label: "Sandbox Failed",
+        label: "Payment Failed",
       };
     default:
       return {
@@ -1963,13 +1964,13 @@ function SandboxStatusPanel({
           <div>
             <strong style={{ color: statusConfig.color }}>
               {sandboxPayment.status === "SANDBOX_COMPLETED"
-                ? "Simulated settlement acknowledged"
-                : "Simulated payment failed"}
+                ? "Payment Completed"
+                : "Payment Failed"}
             </strong>
             <p>
               {sandboxPayment.status === "SANDBOX_COMPLETED"
-                ? "The mock provider has returned a SANDBOX_COMPLETED status. This is a demo event — no real bank account has been credited."
-                : "The mock provider returned a SANDBOX_FAILED status. No real debit has occurred. This demonstrates a failure scenario."}
+                ? "Payment settlement successfully completed."
+                : "Payment settlement could not be completed."}
             </p>
           </div>
         </div>
@@ -1978,7 +1979,7 @@ function SandboxStatusPanel({
       {/* Provider Message */}
       {sandboxPayment.providerMessage && (
         <div className="sandbox-provider-msg">
-          <span>{sandboxPayment.providerMessage}</span>
+          <span>{cleanUserFacingText(sandboxPayment.providerMessage)}</span>
         </div>
       )}
 
@@ -2329,26 +2330,33 @@ function SandboxSuccessModalContent({ txData }) {
       {/* Chronological Payment Status Timeline */}
       <div className="pom-section-heading">Payment Status Timeline</div>
       <div className="pom-timeline">
-        {events.map((evt, idx) => {
-          const isComp = evt.status === "SANDBOX_COMPLETED" || evt.status === "COMPLETED";
-          const isFail = evt.status === "SANDBOX_FAILED" || evt.status === "FAILED";
-          const statusClass = isComp ? "timeline-completed" : isFail ? "timeline-failed" : "timeline-processing";
-          const isSimulated = !evt.eventSource || evt.eventSource.toUpperCase().includes("SIM");
+        {formatTimelineEvents(events).map((evt, idx) => {
+          const statusClass = evt.isCompletedStep
+            ? "timeline-completed"
+            : evt.isFailedStep
+            ? "timeline-failed"
+            : "timeline-processing";
 
           return (
             <div key={idx} className={`pom-timeline-step ${statusClass}`}>
               <div className="pom-timeline-dot">
-                {isComp ? <CheckCircle2 size={14} /> : isFail ? <XCircle size={14} /> : <CircleDashed size={14} className="animate-spin" />}
+                {evt.isCompletedStep ? (
+                  <CheckCircle2 size={14} style={{ color: "#10b981" }} />
+                ) : evt.isFailedStep ? (
+                  <XCircle size={14} />
+                ) : (
+                  <CircleDashed size={14} className="animate-spin" />
+                )}
               </div>
               <div className="pom-timeline-content">
                 <div className="pom-timeline-row">
-                  <span className="pom-timeline-status bold">{evt.status}</span>
-                  <span className="pom-timeline-time">{formatDateTime(evt.timestamp)}</span>
-                  <span className={`pom-timeline-source ${isSimulated ? "tag-sim" : "tag-live"}`}>
-                    {isSimulated ? "SIMULATED EVENT" : "EXTERNAL PROVIDER"}
+                  <span className="pom-timeline-status bold" style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+                    {evt.isCompletedStep && <CheckCircle2 size={14} style={{ color: "#10b981" }} />}
+                    <span>{evt.displayStatus}</span>
                   </span>
+                  <span className="pom-timeline-time">{formatDateTime(evt.timestamp)}</span>
                 </div>
-                {evt.message && <p className="pom-timeline-msg">{evt.message}</p>}
+                {evt.displayDescription && <p className="pom-timeline-msg">{evt.displayDescription}</p>}
               </div>
             </div>
           );

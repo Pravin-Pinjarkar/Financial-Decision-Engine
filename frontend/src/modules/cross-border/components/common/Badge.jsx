@@ -1,4 +1,5 @@
 import React from "react";
+import { formatPaymentStatus, isFailureStatus, isSuccessStatus } from "../../statusFormatter";
 
 export function Badge({ children, variant = "neutral", size = "md", icon: Icon }) {
   const variantClass = `badge-${variant}`;
@@ -28,17 +29,18 @@ export function RiskBadge({ level }) {
 
 export function StatusBadge({ status }) {
   const normalized = (status || "").toUpperCase();
-  if (normalized === "CONFIRMED" || normalized === "COMPLETED" || normalized === "OPERATIONAL" || normalized === "FEASIBLE") {
-    return <Badge variant="success">{status}</Badge>;
+  const label = formatPaymentStatus(status);
+  if (isSuccessStatus(normalized) || normalized === "CONFIRMED" || normalized === "OPERATIONAL" || normalized === "FEASIBLE") {
+    return <Badge variant="success">{label}</Badge>;
   }
   if (normalized === "PROCESSING" || normalized === "OPTIMIZED_FEASIBLE") {
-    return <Badge variant="info">{status === "OPTIMIZED_FEASIBLE" ? "Optimized" : status}</Badge>;
+    return <Badge variant="info">{normalized === "OPTIMIZED_FEASIBLE" ? "Optimized" : label}</Badge>;
   }
   if (normalized === "DELAYED" || normalized === "UNDER_REVIEW") {
-    return <Badge variant="warning">{status === "UNDER_REVIEW" ? "Under Review" : status}</Badge>;
+    return <Badge variant="warning">{label}</Badge>;
   }
-  if (normalized === "FAILED" || normalized === "INFEASIBLE") {
-    return <Badge variant="danger">{status}</Badge>;
+  if (isFailureStatus(normalized) || normalized === "INFEASIBLE") {
+    return <Badge variant="danger">{label}</Badge>;
   }
-  return <Badge variant="neutral">{status || "Pending"}</Badge>;
+  return <Badge variant="neutral">{label || "PENDING"}</Badge>;
 }

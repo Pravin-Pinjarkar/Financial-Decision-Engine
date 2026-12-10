@@ -722,9 +722,8 @@ public class SandboxPaymentService {
             tx.setCreatedAt(r.submittedAt());
             tx.setSubmittedAt(r.submittedAt());
             tx.setUpdatedAt(LocalDateTime.now());
-            tx.setNotes("[SANDBOX] Recipient: " + tx.getBeneficiaryName() + " (" + tx.getMaskedAccountNumber()
-                    + ", " + tx.getPayoutMethod() + "). Purpose: " + r.paymentPurpose()
-                    + ". Mode: " + sandboxProvider.getProviderMode());
+            tx.setNotes("Recipient: " + tx.getBeneficiaryName() + " (" + tx.getMaskedAccountNumber()
+                    + ", " + tx.getPayoutMethod() + "). Purpose: " + r.paymentPurpose() + ".");
 
             crossBorderTxRepository.save(tx);
             System.out.println("[FinDecision] Persisted transaction " + tx.getPaymentReference() + " to cross_border_transactions (FinTech)");
@@ -791,7 +790,7 @@ public class SandboxPaymentService {
             doc.setPayoutMethod(r.payoutMethod());
             doc.setRecipientReference(r.recipientReference());
 
-            doc.setNotes("[SANDBOX] Recipient: " + r.recipientName() + " (" + r.maskedAccountNumber() + "). Purpose: " + r.paymentPurpose());
+            doc.setNotes("Recipient: " + r.recipientName() + " (" + r.maskedAccountNumber() + "). Purpose: " + r.paymentPurpose() + ".");
             doc.setStatusHistoryJson(statusHistoryToJson(r.statusHistory()));
 
             transactionRepository.save(doc);

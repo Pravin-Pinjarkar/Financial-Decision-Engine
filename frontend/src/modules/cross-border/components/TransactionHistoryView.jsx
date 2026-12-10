@@ -23,6 +23,7 @@ import {
 import { Card } from "./common/Card";
 import { StatusBadge, RiskBadge } from "./common/Badge";
 import { LoadingSpinner, EmptyState } from "./common/LoadingSpinner";
+import { cleanUserFacingText, formatPaymentStatus, formatTimelineEvents } from "../statusFormatter";
 import { Modal } from "./common/Modal";
 
 import { cbFetch as fetch } from "../cbFetch";
@@ -589,7 +590,7 @@ export function TransactionHistoryView({
                         {simulating ? <LoadingSpinner size={13} text="Advancing..." /> : (
                           <>
                             <CheckCircle2 size={13} />
-                            <span>Force Settlement (SANDBOX_COMPLETED)</span>
+                            <span>Complete Settlement</span>
                           </>
                         )}
                       </button>
@@ -784,29 +785,31 @@ export function TransactionHistoryView({
             })()}
 
             {/* Append-only Status Timeline */}
-            <div className="detail-section-title">Status Event Timeline (payment_status_events)</div>
+            <div className="detail-section-title">Status Event Timeline</div>
             {loadingTimeline ? (
               <LoadingSpinner text="Fetching timeline events..." />
             ) : timelineEvents.length === 0 ? (
               <div className="timeline-item-simple">
                 <div className="timeline-dot-small" />
                 <div>
-                  <span className="bold">{selectedTx.status || selectedTx.paymentStatus}</span>
-                  <p className="timeline-notes">{selectedTx.notes || "Order recorded in MongoDB"}</p>
+                  <span className="bold">{formatPaymentStatus(selectedTx.status || selectedTx.paymentStatus)}</span>
+                  <p className="timeline-notes">{cleanUserFacingText(selectedTx.notes) || "Order recorded"}</p>
                   <span className="timeline-timestamp">{formatDate(selectedTx.transactionDate || selectedTx.createdAt)}</span>
                 </div>
               </div>
             ) : (
               <div className="tx-modal-timeline">
-                {timelineEvents.map((evt, idx) => (
+                {formatTimelineEvents(timelineEvents).map((evt, idx) => (
                   <div key={evt.eventId || idx} className="timeline-item-simple">
                     <div className="timeline-dot-small" />
                     <div>
                       <div className="timeline-header-row">
-                        <span className="bold">{evt.newStatus}</span>
-                        <span className="timeline-source-badge">{evt.eventSource}</span>
+                        <span className="bold" style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+                          {evt.isCompletedStep && <CheckCircle2 size={14} style={{ color: "#10b981" }} />}
+                          <span>{evt.displayStatus}</span>
+                        </span>
                       </div>
-                      <p className="timeline-notes">{evt.description}</p>
+                      <p className="timeline-notes">{evt.displayDescription}</p>
                       <span className="timeline-timestamp">{formatDate(evt.timestamp)}</span>
                     </div>
                   </div>
