@@ -343,10 +343,6 @@ public class FinviewEmailService {
         }
         return "PROVIDER_REJECTED";
     }
-            log.error("Brevo HTTPS email dispatch failed for {}: {}", toEmail, ex.getMessage());
-            return false;
-        }
-    }
 
     private boolean sendViaResend(String toEmail, String subject, String htmlBody) {
         try {
