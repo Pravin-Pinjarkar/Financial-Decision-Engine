@@ -1,8 +1,41 @@
 /**
- * Centralized user-facing status & timeline formatter for Cross-Border Payments.
- * Maps internal backend statuses to clean, professional labels without exposing
- * technical sandbox/mock terminology.
+ * Centralized user-facing status, timezone (Asia/Kolkata), & timeline formatter
+ * for Cross-Border Payments.
  */
+
+const IST_DATE_TIME_FORMATTER = new Intl.DateTimeFormat("en-US", {
+  timeZone: "Asia/Kolkata",
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: true,
+});
+
+/**
+ * Formats an ISO timestamp (treating naive LocalDateTime strings without Z/offset as UTC)
+ * into India Standard Time (Asia/Kolkata, 12-hour format: "Dec 10, 2026, 05:47 PM").
+ */
+export function formatIstDateTime(dateInput) {
+  if (!dateInput) return "—";
+  try {
+    let normalized = dateInput;
+    if (typeof dateInput === "string") {
+      const trimmed = dateInput.trim();
+      if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(trimmed) && !/(Z|[+-]\d{2}:?\d{2})$/i.test(trimmed)) {
+        normalized = `${trimmed}Z`;
+      }
+    }
+    const d = new Date(normalized);
+    if (Number.isNaN(d.getTime())) {
+      return String(dateInput);
+    }
+    return IST_DATE_TIME_FORMATTER.format(d);
+  } catch {
+    return String(dateInput);
+  }
+}
 
 export function formatPaymentStatus(status) {
   const normalized = String(status || "").trim().toUpperCase();

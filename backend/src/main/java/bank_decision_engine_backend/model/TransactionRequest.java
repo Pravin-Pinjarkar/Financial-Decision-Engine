@@ -98,7 +98,7 @@ public record TransactionRequest(
         if (exchangeRate == null && fxRate != null) {
             exchangeRate = fxRate;
         } else if (exchangeRate == null) {
-            exchangeRate = new BigDecimal("83.10");
+            exchangeRate = new BigDecimal("93.00");
         }
         if (status == null || status.isBlank()) {
             status = "CONFIRMED";

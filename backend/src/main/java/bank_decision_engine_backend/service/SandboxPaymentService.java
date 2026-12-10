@@ -125,8 +125,8 @@ public class SandboxPaymentService {
             String heldStatus = riskResult.isBlocked() ? "BLOCKED" : "PENDING";
             String heldDecision = riskResult.isBlocked() ? "BLOCKED" : "UNDER_REVIEW";
             BigDecimal heldFxRate = (req.fxRate() != null && req.fxRate().compareTo(BigDecimal.ZERO) > 0)
-                    ? req.fxRate() : new BigDecimal("83.10");
-            BigDecimal heldRecAmt = req.amountInr().divide(heldFxRate, 2, RoundingMode.HALF_UP);
+                    ? req.fxRate() : CostCalculationService.REFERENCE_FX_RATE;
+            BigDecimal heldRecAmt = CostCalculationService.convertInrToUsd(req.amountInr(), heldFxRate);
             String heldMaskedAcct = maskAccountNumber(req.recipientAccountNumber());
             String heldMaskedRout = maskRoutingNumber(req.recipientRoutingNumber());
             String heldRecRef = "REC-US-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
@@ -184,7 +184,7 @@ public class SandboxPaymentService {
             quoteResult = new SandboxPaymentProvider.ProviderQuoteResult(
                     "Q-" + UUID.randomUUID().toString().substring(0, 8),
                     "REF-" + UUID.randomUUID().toString().substring(0, 8),
-                    req.fxRate() != null ? req.fxRate() : new BigDecimal("83.10"),
+                    req.fxRate() != null ? req.fxRate() : CostCalculationService.REFERENCE_FX_RATE,
                     req.transferFee() != null ? req.transferFee() : new BigDecimal("450.00"),
                     "INR",
                     req.recipientAmountUsd() != null ? req.recipientAmountUsd() : new BigDecimal("6000.00"),
@@ -224,8 +224,8 @@ public class SandboxPaymentService {
                 ? req.fxRate()
                 : (quoteResult.exchangeRate() != null && quoteResult.exchangeRate().compareTo(BigDecimal.ZERO) > 0
                         ? quoteResult.exchangeRate()
-                        : new BigDecimal("83.10"));
-        BigDecimal recipientAmount = req.amountInr().divide(fxRate, 2, RoundingMode.HALF_UP);
+                        : CostCalculationService.REFERENCE_FX_RATE);
+        BigDecimal recipientAmount = CostCalculationService.convertInrToUsd(req.amountInr(), fxRate);
 
         // 6. Beneficiary details masking (safe masking for privacy)
         String maskedAccount = maskAccountNumber(req.recipientAccountNumber());
@@ -415,7 +415,7 @@ public class SandboxPaymentService {
 
         try {
             BigDecimal fxRate = (tx.getFxRate() != null && tx.getFxRate().compareTo(BigDecimal.ZERO) > 0)
-                    ? tx.getFxRate() : new BigDecimal("83.10");
+                    ? tx.getFxRate() : CostCalculationService.REFERENCE_FX_RATE;
             Map<String, String> beneficiaryMap = new HashMap<>();
             beneficiaryMap.put("targetAccount", tx.getMaskedAccountNumber() != null ? tx.getMaskedAccountNumber() : "XXXX");
             beneficiaryMap.put("routingNumber", tx.getMaskedRoutingNumber() != null ? tx.getMaskedRoutingNumber() : "XXXX");

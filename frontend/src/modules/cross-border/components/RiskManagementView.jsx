@@ -19,6 +19,7 @@ import {
 import { StatCard, Card } from "./common/Card";
 import { Badge, RiskBadge, StatusBadge } from "./common/Badge";
 import { LoadingSpinner, EmptyState } from "./common/LoadingSpinner";
+import { formatIstDateTime } from "../statusFormatter";
 import { Modal } from "./common/Modal";
 
 import { cbFetch as fetch } from "../cbFetch";
@@ -114,20 +115,7 @@ export function RiskManagementView({
     (r) => (r.resolutionStatus || r.status || "").toUpperCase() === "UNDER_REVIEW"
   ).length;
 
-  const formatDate = (dateStr) => {
-    if (!dateStr) return "—";
-    try {
-      const d = new Date(dateStr);
-      return d.toLocaleDateString("en-US", {
-        month: "short",
-        day: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-      });
-    } catch {
-      return String(dateStr);
-    }
-  };
+  const formatDate = (dateStr) => formatIstDateTime(dateStr);
 
   // Resolution Action Handler
   const handleResolveAction = async (assessmentId, action) => {

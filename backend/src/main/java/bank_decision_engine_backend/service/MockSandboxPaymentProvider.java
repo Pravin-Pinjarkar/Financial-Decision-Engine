@@ -54,12 +54,9 @@ public class MockSandboxPaymentProvider implements SandboxPaymentProvider {
     @Override
     public ProviderQuoteResult getQuote(String fromCcy, String toCcy, BigDecimal amount) {
         String quoteId = "Q-MOCK-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
-        BigDecimal illustrativeRate = new BigDecimal("83.10");
+        BigDecimal illustrativeRate = CostCalculationService.REFERENCE_FX_RATE;
         BigDecimal fee = new BigDecimal("450.00"); // 450 INR illustrative fee
-
-        BigDecimal net = amount.subtract(fee);
-        if (net.compareTo(BigDecimal.ZERO) < 0) net = BigDecimal.ZERO;
-        BigDecimal recipientAmt = net.divide(illustrativeRate, 2, RoundingMode.HALF_UP);
+        BigDecimal recipientAmt = CostCalculationService.convertInrToUsd(amount, illustrativeRate);
 
         return new ProviderQuoteResult(
                 quoteId,

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { cleanUserFacingText, formatTimelineEvents } from "../statusFormatter";
+import { cleanUserFacingText, formatIstDateTime, formatTimelineEvents } from "../statusFormatter";
 import {
   ArrowRight,
   ShieldCheck,
@@ -432,7 +432,7 @@ export function CrossBorderPaymentView({
     const fxRate =
       Number(optimizationResult.selectedRoute.route.fxRate) ||
       Number(optimizationResult.referenceFxRate) ||
-      83.1;
+      93.0;
 
     if (
       form.sourceCurrency.toUpperCase() === "INR" &&
@@ -2050,21 +2050,7 @@ function SandboxStatusPanel({
 
 function SandboxSuccessModalContent({ txData }) {
   const [showHistBreakdown, setShowHistBreakdown] = useState(false);
-  const formatDateTime = (d) => {
-    if (!d) return "—";
-    try {
-      return new Date(d).toLocaleString("en-US", {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
-      });
-    } catch {
-      return String(d);
-    }
-  };
+  const formatDateTime = (d) => formatIstDateTime(d);
 
   // Status timeline events - clean, deduplicated, chronological
   const rawEvents = txData.statusHistory || [];
@@ -2122,7 +2108,7 @@ function SandboxSuccessModalContent({ txData }) {
         <div className="pom-item">
           <span className="pom-item-label">Exchange Rate</span>
           <span className="pom-item-val mono-cell">
-            {Number(txData.exchangeRate || txData.fxRate || 83.10).toFixed(2)} INR/USD
+            {Number(txData.exchangeRate || txData.fxRate || 93.0).toFixed(2)} INR/USD
           </span>
         </div>
         <div className="pom-item">

@@ -80,7 +80,7 @@ public class TransactionService {
 
         BigDecimal rate = request.exchangeRate();
         if (rate == null || rate.compareTo(BigDecimal.ZERO) <= 0) {
-            rate = request.fxRate() != null ? request.fxRate() : new BigDecimal("83.10");
+            rate = request.fxRate() != null ? request.fxRate() : CostCalculationService.REFERENCE_FX_RATE;
         }
 
         BigDecimal amountAfterFee = request.amount().subtract(fee);

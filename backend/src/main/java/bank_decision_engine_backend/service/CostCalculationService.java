@@ -12,7 +12,17 @@ import java.math.RoundingMode;
 @Service
 public class CostCalculationService {
 
-    public static final BigDecimal REFERENCE_FX_RATE = new BigDecimal("83.00");
+    public static final BigDecimal REFERENCE_FX_RATE = new BigDecimal("93.00");
+
+    public static BigDecimal convertInrToUsd(BigDecimal amountInr, BigDecimal fxRate) {
+        if (amountInr == null) {
+            return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+        }
+        BigDecimal effectiveRate = (fxRate != null && fxRate.compareTo(BigDecimal.ZERO) > 0)
+                ? fxRate
+                : REFERENCE_FX_RATE;
+        return amountInr.divide(effectiveRate, 2, RoundingMode.HALF_UP);
+    }
 
     /**
      * Calculates the transparent effective cost breakdown for a route:

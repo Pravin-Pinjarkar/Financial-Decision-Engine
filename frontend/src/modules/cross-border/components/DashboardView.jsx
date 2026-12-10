@@ -18,7 +18,7 @@ import {
 import { StatCard, Card } from "./common/Card";
 import { StatusBadge, RiskBadge } from "./common/Badge";
 import { LoadingSpinner, EmptyState } from "./common/LoadingSpinner";
-import { cleanUserFacingText, formatPaymentStatus } from "../statusFormatter";
+import { cleanUserFacingText, formatIstDateTime, formatPaymentStatus } from "../statusFormatter";
 
 export function DashboardView({
   transactions = [],
@@ -91,20 +91,7 @@ export function DashboardView({
     })}`;
   };
 
-  const formatDate = (dateStr) => {
-    if (!dateStr) return "—";
-    try {
-      const d = new Date(dateStr);
-      return d.toLocaleDateString("en-US", {
-        month: "short",
-        day: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-      });
-    } catch {
-      return String(dateStr);
-    }
-  };
+  const formatDate = (dateStr) => formatIstDateTime(dateStr);
 
   const recentTransactions = transactions.slice(0, 7);
   const recentEvents = metrics?.recentEvents || [];

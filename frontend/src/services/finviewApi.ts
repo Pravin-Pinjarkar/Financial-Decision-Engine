@@ -45,7 +45,16 @@ export async function apiRequest<T = any>(
   url: string,
   options: RequestInit & { rawText?: boolean } = {},
 ): Promise<T> {
-  const token = getAuthToken();
+  const isPublicAuthEndpoint =
+    url.includes('/api/auth/login') ||
+    url.includes('/api/auth/register') ||
+    url.includes('/api/auth/banks') ||
+    url.includes('/api/auth/otp') ||
+    url.includes('/api/auth/face') ||
+    url.includes('/api/auth/forgot-password') ||
+    url.includes('/api/auth/reset-password') ||
+    url.includes('/api/auth/password-reset');
+  const token = isPublicAuthEndpoint ? null : getAuthToken();
   const headers = new Headers(options.headers || {});
   if (token && !headers.has('Authorization')) {
     headers.set('Authorization', `Bearer ${token}`);

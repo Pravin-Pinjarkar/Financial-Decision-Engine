@@ -153,4 +153,22 @@ class RouteCapacityAndTimelineTest {
         assertFalse(completed.message().toLowerCase().contains("no real funds"));
         assertFalse(completed.message().contains("SANDBOX"));
     }
+
+    @Test
+    void inrToUsdConversionUses93RateAcrossAllExamples() {
+        assertEquals(0, new BigDecimal("93.00").compareTo(CostCalculationService.REFERENCE_FX_RATE));
+        assertEquals("1075.27", CostCalculationService.convertInrToUsd(new BigDecimal("100000"), null).toPlainString());
+        assertEquals("2150.54", CostCalculationService.convertInrToUsd(new BigDecimal("200000"), null).toPlainString());
+        assertEquals("4301.08", CostCalculationService.convertInrToUsd(new BigDecimal("400000"), null).toPlainString());
+        assertEquals("5376.34", CostCalculationService.convertInrToUsd(new BigDecimal("500000"), null).toPlainString());
+        assertEquals("6989.25", CostCalculationService.convertInrToUsd(new BigDecimal("650000"), null).toPlainString());
+        assertEquals("7526.88", CostCalculationService.convertInrToUsd(new BigDecimal("700000"), null).toPlainString());
+        assertEquals("8602.15", CostCalculationService.convertInrToUsd(new BigDecimal("800000"), null).toPlainString());
+        assertEquals("10752.69", CostCalculationService.convertInrToUsd(new BigDecimal("1000000"), null).toPlainString());
+
+        for (PaymentRoute route : crossBorderPaymentService.getDefaultRoutes()) {
+            assertEquals(0, new BigDecimal("93.00").compareTo(route.fxRate()),
+                    "Route " + route.routeId() + " should use 93.00 INR/USD");
+        }
+    }
 }

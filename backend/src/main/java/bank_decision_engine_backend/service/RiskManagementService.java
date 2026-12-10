@@ -635,7 +635,7 @@ public class RiskManagementService {
         if ("USD".equals(ccy)) {
             BigDecimal rate = (t.getFxRate() != null && t.getFxRate().compareTo(BigDecimal.ZERO) > 0)
                     ? t.getFxRate()
-                    : new BigDecimal("83.10");
+                    : CostCalculationService.REFERENCE_FX_RATE;
             return t.getPrincipalAmount().multiply(rate).setScale(2, RoundingMode.HALF_UP);
         }
         return t.getPrincipalAmount();

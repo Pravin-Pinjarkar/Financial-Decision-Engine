@@ -23,7 +23,7 @@ import {
 import { Card } from "./common/Card";
 import { StatusBadge, RiskBadge } from "./common/Badge";
 import { LoadingSpinner, EmptyState } from "./common/LoadingSpinner";
-import { cleanUserFacingText, formatPaymentStatus, formatTimelineEvents } from "../statusFormatter";
+import { cleanUserFacingText, formatIstDateTime, formatPaymentStatus, formatTimelineEvents } from "../statusFormatter";
 import { Modal } from "./common/Modal";
 
 import { cbFetch as fetch } from "../cbFetch";
@@ -59,21 +59,7 @@ export function TransactionHistoryView({
     setTimeout(() => setCopiedId(null), 2000);
   };
 
-  const formatDate = (dateStr) => {
-    if (!dateStr) return "—";
-    try {
-      const d = new Date(dateStr);
-      return d.toLocaleDateString("en-US", {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-      });
-    } catch {
-      return String(dateStr);
-    }
-  };
+  const formatDate = (dateStr) => formatIstDateTime(dateStr);
 
   const handleSimulateStatus = async (targetStatus) => {
     if (!selectedTx) return;
@@ -398,7 +384,7 @@ export function TransactionHistoryView({
                         </td>
                         <td>
                           <span className="mono-cell">
-                            {fx > 0 ? fx.toFixed(2) : "83.10"}
+                            {fx > 0 ? fx.toFixed(2) : "93.00"}
                           </span>
                         </td>
                         <td>
@@ -634,7 +620,7 @@ export function TransactionHistoryView({
               <div className="modal-field-box">
                 <span className="modal-field-lbl">FX Rate</span>
                 <span className="modal-field-val">
-                  {Number(selectedTx.fxRate || selectedTx.exchangeRate || 83.10).toFixed(2)} INR/USD
+                  {Number(selectedTx.fxRate || selectedTx.exchangeRate || 93.0).toFixed(2)} INR/USD
                 </span>
               </div>
 
