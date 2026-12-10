@@ -321,9 +321,6 @@ export function DashboardView({
                           <td>
                             <div className="ref-cell-group">
                               <span className="mono-cell">{ref}</span>
-                              <span className={`tag-mode-mini ${isMock ? "tag-mock" : "tag-external"}`}>
-                                {isMock ? "MOCK" : "WISE"}
-                              </span>
                             </div>
                           </td>
                           <td className="amount-cell">

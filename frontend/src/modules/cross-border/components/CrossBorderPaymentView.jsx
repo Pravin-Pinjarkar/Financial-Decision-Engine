@@ -1394,7 +1394,7 @@ export function CrossBorderPaymentView({
                             <td className="mono-cell">
                               {r.routeCapacity ? (
                                 <div>
-                                  <span>₹{Number(r.routeCapacity).toLocaleString()}</span>
+                                  <span>₹{Number(r.routeCapacity).toLocaleString("en-IN")}</span>
                                   <span style={{ display: "block", fontSize: "11px", color: "#64748b" }}>
                                     {Math.round((Number(form.amount || 0) / Number(r.routeCapacity)) * 100)}% utilized
                                   </span>

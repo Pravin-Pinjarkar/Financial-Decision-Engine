@@ -854,6 +854,16 @@ public class SandboxPaymentService {
         if (req.amountInr() != null && req.amountInr().compareTo(new BigDecimal("100")) < 0) {
             errors.add("Minimum sandbox transfer amount is INR 100");
         }
+        if (req.amountInr() != null) {
+            CrossBorderPaymentService.resolveDefaultRouteCapacity(req.routeId(), req.routeName())
+                    .ifPresent(maxCapacity -> {
+                        if (req.amountInr().compareTo(maxCapacity) > 0) {
+                            errors.add("Requested amount (INR " + req.amountInr().toPlainString()
+                                    + ") exceeds maximum route capacity (INR " + maxCapacity.toPlainString()
+                                    + ") for route " + (req.routeName() != null ? req.routeName() : req.routeId()));
+                        }
+                    });
+        }
 
         // Section B: Sender validation (demo/simulation details)
         if (req.senderName() == null || req.senderName().trim().isEmpty()) {
@@ -948,8 +958,8 @@ public class SandboxPaymentService {
 
         String targetStatus = isFailure ? "SANDBOX_FAILED" : "SANDBOX_COMPLETED";
         String message = isFailure
-                ? "[SANDBOX] Simulated ACH/Fedwire return: destination bank account rejected or closed (Demo Failure Scenario). No real funds were moved."
-                : "[SANDBOX] Simulated settlement complete via Fedwire. Illustrative USD credit recorded in demo ledger. No real funds were transferred.";
+                ? "Payment settlement failed: destination bank account rejected or closed."
+                : "Payment settlement successfully completed.";
 
         CompletableFuture.runAsync(() -> {
             try {

@@ -91,10 +91,7 @@ public class MockSandboxPaymentProvider implements SandboxPaymentProvider {
         return new SandboxSubmitResult(
                 INITIAL_STATUS,
                 reference,
-                "[SANDBOX/MOCK] Payment instruction accepted by local simulation provider. Route: "
-                        + routeId + ". Principal: " + amount + " " + fromCcy
-                        + " → illustrative rate " + (fxRate != null ? fxRate : "83.10")
-                        + ". This is an educational demonstration — no real funds have been debited.",
+                "Payment instruction accepted and is being processed.",
                 LABEL,
                 MODE,
                 LocalDateTime.now()
@@ -126,8 +123,8 @@ public class MockSandboxPaymentProvider implements SandboxPaymentProvider {
         timestampStore.put(reference, LocalDateTime.now());
 
         String message = "SANDBOX_COMPLETED".equals(normalised)
-                ? "[SANDBOX] Simulated settlement complete. The illustrative USD credit to the recipient account is a demo event — no real bank account has been credited."
-                : "[SANDBOX] Simulated payment failure. No real debit has occurred. This is a demo failure scenario.";
+                ? "Payment settlement successfully completed."
+                : "Payment settlement failed.";
 
         return new SandboxSubmitResult(normalised, reference, message, LABEL, MODE, LocalDateTime.now());
     }

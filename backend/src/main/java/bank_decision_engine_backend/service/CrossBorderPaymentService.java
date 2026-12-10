@@ -10,9 +10,37 @@ import bank_decision_engine_backend.model.PaymentRoute;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 
 @Service
 public class CrossBorderPaymentService {
+
+    public static final BigDecimal ROUTE_A_CAPACITY_INR = new BigDecimal("5000000");
+    public static final BigDecimal ROUTE_B_CAPACITY_INR = new BigDecimal("2500000");
+    public static final BigDecimal ROUTE_C_CAPACITY_INR = new BigDecimal("1000000");
+
+    public static final Map<String, BigDecimal> DEFAULT_ROUTE_CAPACITIES = Map.of(
+            "A", ROUTE_A_CAPACITY_INR,
+            "B", ROUTE_B_CAPACITY_INR,
+            "C", ROUTE_C_CAPACITY_INR
+    );
+
+    public static Optional<BigDecimal> resolveDefaultRouteCapacity(String routeId, String routeName) {
+        if (routeId != null) {
+            String normId = routeId.trim().toUpperCase();
+            if (DEFAULT_ROUTE_CAPACITIES.containsKey(normId)) {
+                return Optional.of(DEFAULT_ROUTE_CAPACITIES.get(normId));
+            }
+        }
+        if (routeName != null) {
+            String normName = routeName.trim().toLowerCase();
+            if (normName.contains("correspondent bank a")) return Optional.of(ROUTE_A_CAPACITY_INR);
+            if (normName.contains("correspondent bank b")) return Optional.of(ROUTE_B_CAPACITY_INR);
+            if (normName.contains("payment network c")) return Optional.of(ROUTE_C_CAPACITY_INR);
+        }
+        return Optional.empty();
+    }
 
     private final GreedyOptimizationService greedyOptimizationService;
 
@@ -39,7 +67,7 @@ public class CrossBorderPaymentService {
                         new BigDecimal("1200"),
                         new BigDecimal("500"),
                         36,
-                        new BigDecimal("1500000"),
+                        ROUTE_A_CAPACITY_INR,
                         true,
                         "Medium",
                         "OPERATIONAL",
@@ -58,7 +86,7 @@ public class CrossBorderPaymentService {
                         new BigDecimal("1500"),
                         new BigDecimal("300"),
                         12,
-                        new BigDecimal("1000000"),
+                        ROUTE_B_CAPACITY_INR,
                         true,
                         "Low",
                         "OPERATIONAL",
@@ -77,7 +105,7 @@ public class CrossBorderPaymentService {
                         new BigDecimal("800"),
                         new BigDecimal("400"),
                         8,
-                        new BigDecimal("500000"),
+                        ROUTE_C_CAPACITY_INR,
                         true,
                         "Low",
                         "OPERATIONAL",
