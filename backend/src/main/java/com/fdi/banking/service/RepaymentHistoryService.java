@@ -24,6 +24,8 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.time.format.DateTimeParseException;
 import java.util.*;
 import java.util.regex.Pattern;
@@ -211,6 +213,14 @@ public class RepaymentHistoryService {
             MultipartFile file,
             UserPrincipal principal,
             boolean dryRun) {
+        return importHistoricalLedgerCsv(file, principal, dryRun, null);
+    }
+
+    public RepaymentImportSummaryResponse importHistoricalLedgerCsv(
+            MultipartFile file,
+            UserPrincipal principal,
+            boolean dryRun,
+            String negotiationCaseId) {
 
         if (principal == null || !principal.isCreditManager()) {
             throw new AccessDeniedException(
@@ -220,6 +230,15 @@ public class RepaymentHistoryService {
         String authenticatedBankId = BankContext.getCurrentPrincipal() != null
                 ? BankContext.requireBankIdForConfidentialAccess()
                 : BankContext.DEFAULT_BANK_ID;
+
+        NegotiationRequest selectedCase = null;
+        if (negotiationCaseId != null && !negotiationCaseId.isBlank()) {
+            String trimmedCaseId = negotiationCaseId.trim();
+            selectedCase = negotiationRequestRepository.findByRequestId(trimmedCaseId)
+                    .or(() -> negotiationRequestRepository.findById(trimmedCaseId))
+                    .orElseThrow(() -> new NoSuchElementException("Negotiation case not found: " + trimmedCaseId));
+            BankContext.assertResourceBelongsToCurrentBank(selectedCase.getBankId(), "negotiation case");
+        }
 
         validateCsvFile(file);
 
@@ -323,13 +342,31 @@ public class RepaymentHistoryService {
 
             Instant recordedAt;
             try {
-                recordedAt = Instant.parse(recordedAtRaw.trim());
+                recordedAt = parseRecordedAt(recordedAtRaw);
             } catch (DateTimeParseException ex) {
-                String msg = "Invalid recordedAt timestamp (expected ISO-8601 UTC e.g. 2026-01-05T10:30:00Z): " + recordedAtRaw;
+                String msg = "Invalid recordedAt date/timestamp (expected YYYY-MM-DD or ISO-8601 UTC e.g. 2026-01-10T10:30:00Z): " + recordedAtRaw;
                 rejectedRows++;
                 errors.add(new ImportRowError(rowNum, customerId, loanAccount, externalRef, msg));
                 previewRows.add(new ImportPreviewRow(rowNum, customerId, loanAccount, month, paidAmount.doubleValue(), balanceAmount.doubleValue(), normalizedStatus, null, externalRef, "REJECTED", msg));
                 continue;
+            }
+
+            if (selectedCase != null) {
+                if (!Objects.equals(customerId, selectedCase.getCustomerId())) {
+                    String msg = "Row customerId (" + customerId + ") does not match selected case customer (" + selectedCase.getCustomerId() + ")";
+                    rejectedRows++;
+                    errors.add(new ImportRowError(rowNum, customerId, loanAccount, externalRef, msg));
+                    previewRows.add(new ImportPreviewRow(rowNum, customerId, loanAccount, month, paidAmount.doubleValue(), balanceAmount.doubleValue(), normalizedStatus, recordedAt, externalRef, "REJECTED", msg));
+                    continue;
+                }
+                if (selectedCase.getLoanAccount() != null && !selectedCase.getLoanAccount().isBlank()
+                        && !Objects.equals(loanAccount, selectedCase.getLoanAccount())) {
+                    String msg = "Row loanAccount (" + loanAccount + ") does not match selected case loan (" + selectedCase.getLoanAccount() + ")";
+                    rejectedRows++;
+                    errors.add(new ImportRowError(rowNum, customerId, loanAccount, externalRef, msg));
+                    previewRows.add(new ImportPreviewRow(rowNum, customerId, loanAccount, month, paidAmount.doubleValue(), balanceAmount.doubleValue(), normalizedStatus, recordedAt, externalRef, "REJECTED", msg));
+                    continue;
+                }
             }
 
             if (!externalRef.isEmpty() && !EXTERNAL_REF_PATTERN.matcher(externalRef).matches()) {
@@ -591,6 +628,15 @@ public class RepaymentHistoryService {
             }
         }
         return false;
+    }
+
+    private static Instant parseRecordedAt(String raw) {
+        String trimmed = raw.trim();
+        try {
+            return Instant.parse(trimmed);
+        } catch (DateTimeParseException ignored) {
+            return LocalDate.parse(trimmed).atStartOfDay(ZoneOffset.UTC).toInstant();
+        }
     }
 
     private static BigDecimal parseNonNegativeAmount(String raw, String fieldName) {

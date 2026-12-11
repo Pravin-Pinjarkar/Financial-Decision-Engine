@@ -524,4 +524,51 @@ public class RepaymentHistoryServiceTest {
         assertThrows(AccessDeniedException.class, () ->
                 repaymentHistoryService.importHistoricalLedgerCsv(csvFile(crossBankCsv), managerPrincipal, false));
     }
+
+    @Test
+    @DisplayName("importHistoricalLedgerCsv - Enforces selected negotiation case customer/loan scope and YYYY-MM-DD date")
+    void testCsvImport_SelectedCaseScopeAndIsoDate() {
+        setFinviewBankAuth("FA-CITI", FinviewRole.FINANCIAL_ANALYST, "BANK-CITI-BANK", null);
+        Customer citiCust = Customer.builder().id("CUST-CITIBANK-9505").bankId("BANK-CITI-BANK").name("Rohit Sharma").build();
+        Loan citiLoan = Loan.builder().id("LOAN-CITI").bankId("BANK-CITI-BANK")
+                .customerId("CUST-CITIBANK-9505").loanAccount("LN-CUST-CITIBANK-9505").build();
+        NegotiationRequest req1009 = NegotiationRequest.builder()
+                .id("REQDOC-1009").requestId("REQ1009").bankId("BANK-CITI-BANK")
+                .customerId("CUST-CITIBANK-9505").loanAccount("LN-CUST-CITIBANK-9505").build();
+
+        when(negotiationRequestRepository.findByRequestId("REQ1009")).thenReturn(Optional.of(req1009));
+        when(customerRepository.findById("CUST-CITIBANK-9505")).thenReturn(Optional.of(citiCust));
+        when(loanRepository.findAllByCustomerIdAndLoanAccount("CUST-CITIBANK-9505", "LN-CUST-CITIBANK-9505"))
+                .thenReturn(List.of(citiLoan));
+
+        List<RepaymentHistory> saved = new ArrayList<>();
+        when(repaymentHistoryRepository.saveAll(anyList())).thenAnswer(inv -> {
+            List<RepaymentHistory> batch = inv.getArgument(0);
+            saved.addAll(batch);
+            return batch;
+        });
+
+        String validDateCsv = """
+                customerId,loanAccount,month,paidAmount,balance,status,recordedAt,externalReference
+                CUST-CITIBANK-9505,LN-CUST-CITIBANK-9505,2026-01,5000,45000,PAID,2026-01-10,REF-001
+                """;
+        RepaymentImportSummaryResponse ok = repaymentHistoryService.importHistoricalLedgerCsv(
+                csvFile(validDateCsv), managerPrincipal, false, "REQ1009");
+        assertTrue(ok.committed());
+        assertEquals(1, ok.importedRows());
+        assertEquals("BANK-CITI-BANK", saved.get(0).getBankId());
+        assertEquals(Instant.parse("2026-01-10T00:00:00Z"), saved.get(0).getRecordedAt());
+
+        String mismatchCsv = """
+                customerId,loanAccount,month,paidAmount,balance,status,recordedAt,externalReference
+                CUST-CITIBANK-OTHER,LN-CUST-CITIBANK-9505,2026-01,5000,45000,PAID,2026-01-10,REF-002
+                CUST-CITIBANK-9505,LN-OTHER-LOAN,2026-01,5000,45000,PAID,2026-01-10,REF-003
+                """;
+        RepaymentImportSummaryResponse rejected = repaymentHistoryService.importHistoricalLedgerCsv(
+                csvFile(mismatchCsv), managerPrincipal, false, "REQ1009");
+        assertFalse(rejected.committed());
+        assertEquals(2, rejected.rejectedRows());
+        assertTrue(rejected.errors().get(0).reason().contains("does not match selected case customer"));
+        assertTrue(rejected.errors().get(1).reason().contains("does not match selected case loan"));
+    }
 }

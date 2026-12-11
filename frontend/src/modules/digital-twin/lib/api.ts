@@ -250,11 +250,16 @@ export type RepaymentImportSummaryResponse = {
   errors: RepaymentImportRowError[];
 };
 
-export const importManagerRepaymentHistory = (file: File, dryRun = false) => {
+export const importManagerRepaymentHistory = (file: File, dryRun = false, negotiationCaseId?: string) => {
   const formData = new FormData();
   formData.append("file", file);
+  const params = new URLSearchParams();
+  params.set("dryRun", dryRun ? "true" : "false");
+  if (negotiationCaseId) {
+    params.set("negotiationCaseId", negotiationCaseId);
+  }
   return api<RepaymentImportSummaryResponse>(
-    `/credit-manager/repayment-history/import?dryRun=${dryRun ? "true" : "false"}`,
+    `/credit-manager/repayment-history/import?${params.toString()}`,
     { method: "POST", body: formData }
   );
 };

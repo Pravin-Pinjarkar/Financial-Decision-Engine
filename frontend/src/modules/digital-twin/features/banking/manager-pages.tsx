@@ -46,7 +46,7 @@ function Case({requestId}:{requestId?:string}){const {id,c,loading,error}=useCas
 
 function ManagerRepaymentHistoryPage({ requestId }: { requestId?: string }) {
   const { session } = useAuth();
-  const canImport = session?.role === "CREDIT_MANAGER" || session?.role === "FINANCIAL_ANALYST";
+  const canImport = session?.role === "FINANCIAL_ANALYST" || getAuth()?.role === "CREDIT_MANAGER";
   const { id, c, loading: caseLoading, error: caseError } = useCase(requestId);
   const [page, setPage] = useState<number>(0);
   const [loanAccount, setLoanAccount] = useState<string>("");
@@ -149,7 +149,7 @@ function ManagerRepaymentHistoryPage({ requestId }: { requestId?: string }) {
     setImportError(null);
     setImportSuccess(null);
     try {
-      const summary = await importManagerRepaymentHistory(selectedFile, true);
+      const summary = await importManagerRepaymentHistory(selectedFile, true, id);
       setImportPreview(summary);
     } catch (err: any) {
       setImportError(err?.message || "Failed to validate CSV file.");
@@ -166,7 +166,7 @@ function ManagerRepaymentHistoryPage({ requestId }: { requestId?: string }) {
     setImportBusy(true);
     setImportError(null);
     try {
-      const result = await importManagerRepaymentHistory(selectedFile, false);
+      const result = await importManagerRepaymentHistory(selectedFile, false, id);
       setImportPreview(result);
       if (result.committed) {
         setImportSuccess(`Imported ${result.importedRows} historical ledger record(s). Skipped ${result.duplicateRows} duplicate(s).`);
@@ -252,10 +252,10 @@ function ManagerRepaymentHistoryPage({ requestId }: { requestId?: string }) {
                 customerId,loanAccount,month,paidAmount,balance,status,recordedAt,externalReference
               </p>
               <p className="text-muted-foreground">
-                <strong>month:</strong> YYYY-MM &nbsp;|&nbsp; <strong>recordedAt:</strong> ISO-8601 UTC (e.g. 2026-01-05T10:30:00Z) &nbsp;|&nbsp; <strong>status:</strong> PAID, PARTIAL, OVERDUE, PENDING, DEFAULTED, MISSED &nbsp;|&nbsp; <strong>externalReference:</strong> optional
+                <strong>month:</strong> YYYY-MM &nbsp;|&nbsp; <strong>recordedAt:</strong> YYYY-MM-DD or ISO-8601 UTC (e.g. 2026-01-10 or 2026-01-10T10:30:00Z) &nbsp;|&nbsp; <strong>status:</strong> PAID, PARTIAL, OVERDUE, PENDING, DEFAULTED, MISSED &nbsp;|&nbsp; <strong>externalReference:</strong> optional
               </p>
               <p className="text-muted-foreground">
-                All imported entries are tagged <span className="font-semibold">IMPORTED_LEDGER</span> and scoped to your authenticated bank.
+                Selected case scope: <span className="font-semibold">{c.request.customerId}</span> / <span className="font-semibold">{c.request.loanAccount}</span>. All imported entries are tagged <span className="font-semibold">IMPORTED_LEDGER</span>.
               </p>
             </div>
 

@@ -253,7 +253,7 @@ public class RepaymentHistorySecurityTest {
         // Financial Analyst / Credit Manager -> 200 OK
         RepaymentImportSummaryResponse okSummary = new RepaymentImportSummaryResponse(
                 false, true, "BANK-A", 1, 1, 1, 0, 0, List.of(), List.of());
-        when(repaymentHistoryService.importHistoricalLedgerCsv(any(), any(), eq(false))).thenReturn(okSummary);
+        when(repaymentHistoryService.importHistoricalLedgerCsv(any(), any(), eq(false), isNull())).thenReturn(okSummary);
 
         mockMvc.perform(multipart("/api/credit-manager/repayment-history/import").file(file)
                         .header("Authorization", "Bearer " + managerToken))

@@ -140,11 +140,12 @@ public class CreditManagerController {
     public RepaymentHistoryDTO.RepaymentImportSummaryResponse importRepaymentHistory(
             @RequestParam("file") MultipartFile file,
             @RequestParam(required = false, defaultValue = "false") boolean dryRun,
+            @RequestParam(required = false) String negotiationCaseId,
             @AuthenticationPrincipal UserPrincipal principal) {
         if (repaymentHistoryService == null) {
             throw new IllegalStateException("RepaymentHistoryService is not configured.");
         }
         UserPrincipal resolved = principal != null ? principal : UserPrincipal.resolveCurrent();
-        return repaymentHistoryService.importHistoricalLedgerCsv(file, resolved, dryRun);
+        return repaymentHistoryService.importHistoricalLedgerCsv(file, resolved, dryRun, negotiationCaseId);
     }
 }
