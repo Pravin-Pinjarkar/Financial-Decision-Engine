@@ -108,7 +108,7 @@ export default function LandingPage() {
   usePageMeta({
     title: 'FINVIEW – Financial Decision Intelligence Platform',
     description:
-      'Explore FINVIEW, an academic fintech project integrating liquidity optimization, intent security, financial digital twins and cross-border payment intelligence.',
+      'FINVIEW is an institutional financial decision intelligence platform integrating linear liquidity optimization, intent-based payment security, customer financial digital twins with loan restructuring, and cross-border payment routing.',
     canonicalPath: '/',
     noindex: false,
   });
@@ -512,7 +512,13 @@ export default function LandingPage() {
           </div>
 
           <div className="pt-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-400">
-            <span>Copyright © 2026 FinView. All rights reserved.</span>
+            <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3 text-center sm:text-left">
+              <span>Copyright © 2026 FinView. All rights reserved.</span>
+              <span className="hidden sm:inline text-slate-600">·</span>
+              <span>
+                Developed by <span className="text-[#D69A65] font-medium">FINVIEW Security Team</span> (Pravin Pinjarkar · Sakshi Tupe · Arnav Sowale · Sayali Wagh)
+              </span>
+            </div>
             <div className="flex items-center gap-5">
               <button type="button" onClick={() => setPolicyModal('privacy')} className="hover:text-[#D69A65] transition cursor-pointer">
                 Privacy Policy
