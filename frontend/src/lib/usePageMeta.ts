@@ -8,7 +8,7 @@ export interface PageMetaOptions {
   jsonLd?: Record<string, unknown>;
 }
 
-const CANONICAL_ORIGIN = 'https://fview.website';
+const CANONICAL_ORIGIN = 'https://www.fview.website';
 const OG_IMAGE = `${CANONICAL_ORIGIN}/og-preview.png`;
 
 function upsertMeta(attr: 'name' | 'property', key: string, content: string) {

@@ -11,4 +11,4 @@ Disallow: /monitoring/
 Disallow: /system/
 Disallow: /api/
 
-Sitemap: https://fview.website/sitemap.xml
+Sitemap: https://www.fview.website/sitemap.xml
