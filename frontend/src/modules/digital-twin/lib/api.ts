@@ -46,8 +46,9 @@ export function setAuth(user: AuthUser | null) {
 
 export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
   const token = getAuth()?.token || getStoredSession()?.token || localStorage.getItem('fdi_token');
+  const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
   const headers: Record<string, string> = {
-    "Content-Type": "application/json",
+    ...(isFormData ? {} : { "Content-Type": "application/json" }),
     ...((options.headers as Record<string, string>) || {}),
   };
   if (token) {
@@ -212,6 +213,50 @@ export const getManagerRepaymentHistory = (negotiationCaseId: string, params?: R
   if (params?.source) p.set("source", params.source.trim().toUpperCase());
   const q = p.toString();
   return api<RepaymentHistoryPageResponse>(`/credit-manager/negotiations/${encodeURIComponent(negotiationCaseId)}/repayment-history${q ? `?${q}` : ""}`);
+};
+
+export type RepaymentImportRowError = {
+  rowNumber: number;
+  customerId: string;
+  loanAccount: string;
+  externalReference: string;
+  reason: string;
+};
+
+export type RepaymentImportPreviewRow = {
+  rowNumber: number;
+  customerId: string;
+  loanAccount: string;
+  month: string;
+  paidAmount: number;
+  balance: number;
+  status: string;
+  recordedAt: string | null;
+  externalReference: string;
+  outcome: "VALID" | "DUPLICATE" | "REJECTED";
+  reason: string | null;
+};
+
+export type RepaymentImportSummaryResponse = {
+  dryRun: boolean;
+  committed: boolean;
+  bankId: string;
+  totalRows: number;
+  validRows: number;
+  importedRows: number;
+  duplicateRows: number;
+  rejectedRows: number;
+  previewRows: RepaymentImportPreviewRow[];
+  errors: RepaymentImportRowError[];
+};
+
+export const importManagerRepaymentHistory = (file: File, dryRun = false) => {
+  const formData = new FormData();
+  formData.append("file", file);
+  return api<RepaymentImportSummaryResponse>(
+    `/credit-manager/repayment-history/import?dryRun=${dryRun ? "true" : "false"}`,
+    { method: "POST", body: formData }
+  );
 };
 
 export const getCustomer = (id: string) => api<any>(`/customers/${id}`);

@@ -1,9 +1,9 @@
 import {useCallback,useEffect,useState} from "react";
-import {Link,useParams} from "../../lib/tanstack-shim"; import {ArrowRight,CheckCircle2,FileCheck2,FilePlus2,Search,UsersRound} from "lucide-react";
+import {Link,useParams} from "../../lib/tanstack-shim"; import {ArrowRight,CheckCircle2,FileCheck2,FilePlus2,Search,Upload,UsersRound} from "lucide-react";
 import {BarChart,Bar,XAxis,YAxis,CartesianGrid,Tooltip,ResponsiveContainer} from "recharts";
 import {useAuth} from "@/context/AuthContext";
 import {Button} from "@/components/ui/button"; import {Dialog, DialogContent, DialogHeader, DialogTitle} from "@/components/ui/dialog"; import {AppShell} from "../../components/banking/shell"; import {FinancialHealthCard,FinancialMetricCard,NegotiationTimeline,PageHeader,ProposalCard,ProposalVersionHistory,RepaymentHistoryTable,Section,StatusBadge,ConversationThread,DigitalTwinFlow} from "../../components/banking/core"; import {SimulationWorkbench} from "../../components/banking/simulator";
-import {managerNegotiations,managerCase,managerPlanCandidates,getManagerRepaymentHistory,type RepaymentHistoryPageResponse,approveProposal as apiApprove,createProposal as apiCreateProposal,managerRespond,finalizeRestructuring as apiFinalizeRestructuring} from "../../lib/api"; import {getAuth} from "../../lib/api"; import {money,type Proposal,type Status} from "./data"; import {useBanking} from "./store";
+import {managerNegotiations,managerCase,managerPlanCandidates,getManagerRepaymentHistory,importManagerRepaymentHistory,type RepaymentHistoryPageResponse,type RepaymentImportSummaryResponse,approveProposal as apiApprove,createProposal as apiCreateProposal,managerRespond,finalizeRestructuring as apiFinalizeRestructuring} from "../../lib/api"; import {getAuth} from "../../lib/api"; import {money,type Proposal,type Status} from "./data"; import {useBanking} from "./store";
 
 export function ManagerPage({page,requestId}:{page:string;requestId?:string}){const params=useParams() as {id?:string};const resolvedId=requestId||params.id;return <AppShell role="manager">{page==="dashboard"?<Dashboard/>:page==="requests"?<Requests/>:page==="case"?<Case requestId={resolvedId}/>:page==="digital-twin"?<DigitalTwin requestId={resolvedId}/>:page==="simulation"?<Simulation requestId={resolvedId}/>:page==="scenarios"?<Scenarios requestId={resolvedId}/>:page==="plans"?<Plans requestId={resolvedId}/>:page==="repayment-history"?<ManagerRepaymentHistoryPage requestId={resolvedId}/>:page==="review"?<Review requestId={resolvedId}/>:page==="conversation"?<Conversation requestId={resolvedId}/>:<History requestId={resolvedId}/>}</AppShell>;}
 function Dashboard(){
@@ -45,6 +45,8 @@ function useCase(explicitId?:string){const params=useParams() as {id?:string};co
 function Case({requestId}:{requestId?:string}){const {id,c,loading,error}=useCase(requestId);if(loading)return <Section><p className="text-sm text-muted-foreground">Loading customer case...</p></Section>;if(error||!c)return <Section><p className="text-destructive font-semibold">Error: {error||"Customer case not found."}</p></Section>;const t=c.twin;return <><PageHeader title="Customer Case" subtitle={`Request ${id}`} action={<StatusBadge status={c.request.status}/>}/><Section><div className="grid gap-4 sm:grid-cols-4"><div><p className="text-xs text-muted-foreground">Customer</p><b>{c.customer?.name}</b></div><div><p className="text-xs text-muted-foreground">Customer ID</p><b>{c.request.customerId}</b></div><div><p className="text-xs text-muted-foreground">Loan</p><b>{c.request.loanAccount}</b></div><div><p className="text-xs text-muted-foreground">Reason</p><b>{c.request.reason}</b></div></div></Section><div className="mt-5 grid gap-4 sm:grid-cols-4">{t&&<><FinancialMetricCard label="Income" value={money(t.income)}/><FinancialMetricCard label="Expenses" value={money(t.expenses)}/><FinancialMetricCard label="EMI" value={money(t.loan.emi)}/><FinancialMetricCard label="Disposable Income" value={money(t.financialMetrics.disposableIncome)}/></>}</div><Section title="Case Workflow" className="mt-5"><div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-7">{[["Digital Twin","digital-twin"],["What-If Analysis","simulation"],["Scenarios","scenarios"],["Repayment Options","repayment-plans"],["Repayment History","repayment-history"],["Review","review"],["Conversation","conversation"]].map(([label,path])=><Link key={path} to={`/credit-manager/requests/$id/${path}` as any} params={{id}} className="rounded-md border p-3 text-sm font-bold hover:border-primary">{label}<ArrowRight className="mt-3 size-4"/></Link>)}</div></Section></>;}
 
 function ManagerRepaymentHistoryPage({ requestId }: { requestId?: string }) {
+  const { session } = useAuth();
+  const canImport = session?.role === "CREDIT_MANAGER" || session?.role === "FINANCIAL_ANALYST";
   const { id, c, loading: caseLoading, error: caseError } = useCase(requestId);
   const [page, setPage] = useState<number>(0);
   const [loanAccount, setLoanAccount] = useState<string>("");
@@ -53,6 +55,13 @@ function ManagerRepaymentHistoryPage({ requestId }: { requestId?: string }) {
   const [historyPage, setHistoryPage] = useState<RepaymentHistoryPageResponse | null>(null);
   const [historyLoading, setHistoryLoading] = useState<boolean>(true);
   const [historyError, setHistoryError] = useState<string | null>(null);
+
+  const [importOpen, setImportOpen] = useState<boolean>(false);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [importPreview, setImportPreview] = useState<RepaymentImportSummaryResponse | null>(null);
+  const [importBusy, setImportBusy] = useState<boolean>(false);
+  const [importError, setImportError] = useState<string | null>(null);
+  const [importSuccess, setImportSuccess] = useState<string | null>(null);
 
   const loadHistory = useCallback(() => {
     if (!id) return;
@@ -127,6 +136,52 @@ function ManagerRepaymentHistoryPage({ requestId }: { requestId?: string }) {
     setPage(0);
   };
 
+  const resetImportModal = () => {
+    setSelectedFile(null);
+    setImportPreview(null);
+    setImportError(null);
+    setImportSuccess(null);
+  };
+
+  const handleValidateCsv = async () => {
+    if (!selectedFile || importBusy) return;
+    setImportBusy(true);
+    setImportError(null);
+    setImportSuccess(null);
+    try {
+      const summary = await importManagerRepaymentHistory(selectedFile, true);
+      setImportPreview(summary);
+    } catch (err: any) {
+      setImportError(err?.message || "Failed to validate CSV file.");
+      setImportPreview(null);
+    } finally {
+      setImportBusy(false);
+    }
+  };
+
+  const handleConfirmImport = async () => {
+    if (!selectedFile || importBusy || !importPreview || importPreview.rejectedRows > 0 || importPreview.validRows === 0) {
+      return;
+    }
+    setImportBusy(true);
+    setImportError(null);
+    try {
+      const result = await importManagerRepaymentHistory(selectedFile, false);
+      setImportPreview(result);
+      if (result.committed) {
+        setImportSuccess(`Imported ${result.importedRows} historical ledger record(s). Skipped ${result.duplicateRows} duplicate(s).`);
+        setPage(0);
+        loadHistory();
+      } else {
+        setImportError("Import was not committed because validation errors were detected.");
+      }
+    } catch (err: any) {
+      setImportError(err?.message || "Failed to import historical repayment ledger.");
+    } finally {
+      setImportBusy(false);
+    }
+  };
+
   if (caseLoading) return <Section><p className="text-sm text-muted-foreground">Loading customer case...</p></Section>;
   if (caseError || !c) return <Section><p className="text-destructive font-semibold">Error: {caseError || "Customer case not found."}</p></Section>;
 
@@ -135,7 +190,24 @@ function ManagerRepaymentHistoryPage({ requestId }: { requestId?: string }) {
       <PageHeader
         title="Customer Repayment History"
         subtitle={`Historical ledger records for case ${id} — Customer: ${c.customer?.name || c.request.customerId}`}
-        action={<StatusBadge status={c.request.status} />}
+        action={
+          <div className="flex items-center gap-2">
+            {canImport && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  resetImportModal();
+                  setImportOpen(true);
+                }}
+              >
+                <Upload className="mr-1.5 size-3.5" />
+                Import Historical Ledger
+              </Button>
+            )}
+            <StatusBadge status={c.request.status} />
+          </div>
+        }
       />
       <Section title="Case Overview" className="mb-5">
         <div className="grid gap-4 sm:grid-cols-4 text-xs">
@@ -167,6 +239,109 @@ function ManagerRepaymentHistoryPage({ requestId }: { requestId?: string }) {
           role="manager"
         />
       </Section>
+
+      <Dialog open={importOpen} onOpenChange={(open) => { setImportOpen(open); if (!open) resetImportModal(); }}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Import Historical Repayment Ledger (CSV)</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4 text-xs">
+            <div className="rounded-md border bg-muted/40 p-3 space-y-1.5">
+              <p className="font-semibold text-foreground">Required CSV Columns</p>
+              <p className="font-mono text-[11px] text-muted-foreground">
+                customerId,loanAccount,month,paidAmount,balance,status,recordedAt,externalReference
+              </p>
+              <p className="text-muted-foreground">
+                <strong>month:</strong> YYYY-MM &nbsp;|&nbsp; <strong>recordedAt:</strong> ISO-8601 UTC (e.g. 2026-01-05T10:30:00Z) &nbsp;|&nbsp; <strong>status:</strong> PAID, PARTIAL, OVERDUE, PENDING, DEFAULTED, MISSED &nbsp;|&nbsp; <strong>externalReference:</strong> optional
+              </p>
+              <p className="text-muted-foreground">
+                All imported entries are tagged <span className="font-semibold">IMPORTED_LEDGER</span> and scoped to your authenticated bank.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <input
+                type="file"
+                accept=".csv,text/csv"
+                disabled={importBusy}
+                onChange={(e) => {
+                  const f = e.target.files?.[0] || null;
+                  setSelectedFile(f);
+                  setImportPreview(null);
+                  setImportError(null);
+                  setImportSuccess(null);
+                }}
+                className="text-xs file:mr-3 file:rounded-md file:border file:border-input file:bg-background file:px-3 file:py-1.5 file:text-xs file:font-medium"
+              />
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={!selectedFile || importBusy}
+                onClick={handleValidateCsv}
+              >
+                {importBusy && !importPreview ? "Validating..." : "Validate CSV"}
+              </Button>
+            </div>
+
+            {importError && (
+              <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 font-medium text-destructive">
+                {importError}
+              </div>
+            )}
+
+            {importSuccess && (
+              <div className="rounded-md border border-emerald-600/30 bg-emerald-500/10 p-3 font-medium text-emerald-700 dark:text-emerald-300">
+                {importSuccess}
+              </div>
+            )}
+
+            {importPreview && (
+              <div className="space-y-3">
+                <div className="grid grid-cols-4 gap-2 rounded-md border bg-card p-3 text-center">
+                  <div><p className="text-muted-foreground">Total Rows</p><b className="text-sm">{importPreview.totalRows}</b></div>
+                  <div><p className="text-muted-foreground">Valid</p><b className="text-sm">{importPreview.validRows}</b></div>
+                  <div><p className="text-muted-foreground">Duplicates</p><b className="text-sm">{importPreview.duplicateRows}</b></div>
+                  <div><p className="text-muted-foreground">Rejected</p><b className="text-sm text-destructive">{importPreview.rejectedRows}</b></div>
+                </div>
+
+                {importPreview.errors.length > 0 && (
+                  <div className="max-h-36 overflow-y-auto rounded-md border border-destructive/30 bg-destructive/5 p-2.5 space-y-1">
+                    <p className="font-semibold text-destructive">Validation Errors</p>
+                    {importPreview.errors.map((err, idx) => (
+                      <p key={idx} className="text-[11px] text-destructive">
+                        Row {err.rowNumber} ({err.customerId || "N/A"} / {err.loanAccount || "N/A"}): {err.reason}
+                      </p>
+                    ))}
+                  </div>
+                )}
+
+                {importPreview.duplicateRows > 0 && (
+                  <p className="text-[11px] text-muted-foreground">
+                    {importPreview.duplicateRows} duplicate row(s) will be skipped automatically without overwriting existing records.
+                  </p>
+                )}
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-2 border-t">
+              <Button type="button" variant="outline" size="sm" disabled={importBusy} onClick={() => setImportOpen(false)}>
+                {importSuccess ? "Close" : "Cancel"}
+              </Button>
+              {!importSuccess && (
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={importBusy || !importPreview || importPreview.rejectedRows > 0 || importPreview.validRows === 0}
+                  onClick={handleConfirmImport}
+                >
+                  {importBusy && importPreview ? "Importing..." : `Confirm & Import (${importPreview?.validRows ?? 0})`}
+                </Button>
+              )}
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

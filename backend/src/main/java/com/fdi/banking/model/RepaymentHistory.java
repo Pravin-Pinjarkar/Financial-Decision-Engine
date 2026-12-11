@@ -31,4 +31,10 @@ public class RepaymentHistory {
     private String status;
     private Instant recordedAt;
     private String source;
+
+    @Indexed
+    private String externalReference;
+
+    @Indexed
+    private String transactionFingerprint;
 }

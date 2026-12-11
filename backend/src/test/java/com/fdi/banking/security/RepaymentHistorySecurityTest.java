@@ -26,9 +26,11 @@ import java.time.Instant;
 import java.util.List;
 import java.util.NoSuchElementException;
 
+import org.springframework.mock.web.MockMultipartFile;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -231,5 +233,32 @@ public class RepaymentHistorySecurityTest {
                         .header("Authorization", "Bearer " + managerToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content[0].id").value("RH2003"));
+    }
+
+    @Test
+    @DisplayName("POST /api/credit-manager/repayment-history/import - Security enforcement across roles")
+    void testImportEndpoint_RoleSecurity() throws Exception {
+        MockMultipartFile file = new MockMultipartFile("file", "ledger.csv", "text/csv",
+                "customerId,loanAccount,month,paidAmount,balance,status,recordedAt\nCUST2001,LN-4829107,2026-01,22000,358000,PAID,2026-01-05T10:30:00Z".getBytes());
+
+        // Unauthenticated -> 401
+        mockMvc.perform(multipart("/api/credit-manager/repayment-history/import").file(file))
+                .andExpect(status().isUnauthorized());
+
+        // Customer -> 403
+        mockMvc.perform(multipart("/api/credit-manager/repayment-history/import").file(file)
+                        .header("Authorization", "Bearer " + customer1Token))
+                .andExpect(status().isForbidden());
+
+        // Financial Analyst / Credit Manager -> 200 OK
+        RepaymentImportSummaryResponse okSummary = new RepaymentImportSummaryResponse(
+                false, true, "BANK-A", 1, 1, 1, 0, 0, List.of(), List.of());
+        when(repaymentHistoryService.importHistoricalLedgerCsv(any(), any(), eq(false))).thenReturn(okSummary);
+
+        mockMvc.perform(multipart("/api/credit-manager/repayment-history/import").file(file)
+                        .header("Authorization", "Bearer " + managerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.committed").value(true))
+                .andExpect(jsonPath("$.importedRows").value(1));
     }
 }

@@ -8,9 +8,11 @@ import com.fdi.banking.service.*;
 import com.fdi.banking.security.UserPrincipal;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 import java.util.*;
 
 @RestController
@@ -131,5 +133,18 @@ public class CreditManagerController {
                     source);
         }
         return null;
+    }
+
+    @PreAuthorize("hasAnyRole('CREDIT_MANAGER','FINANCIAL_ANALYST')")
+    @PostMapping(value = "/repayment-history/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public RepaymentHistoryDTO.RepaymentImportSummaryResponse importRepaymentHistory(
+            @RequestParam("file") MultipartFile file,
+            @RequestParam(required = false, defaultValue = "false") boolean dryRun,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        if (repaymentHistoryService == null) {
+            throw new IllegalStateException("RepaymentHistoryService is not configured.");
+        }
+        UserPrincipal resolved = principal != null ? principal : UserPrincipal.resolveCurrent();
+        return repaymentHistoryService.importHistoricalLedgerCsv(file, resolved, dryRun);
     }
 }

@@ -47,5 +47,40 @@ public class RepaymentHistoryDTO {
             boolean last,
             boolean empty
     ) {}
+
+    public record ImportRowError(
+            int rowNumber,
+            String customerId,
+            String loanAccount,
+            String externalReference,
+            String reason
+    ) {}
+
+    public record ImportPreviewRow(
+            int rowNumber,
+            String customerId,
+            String loanAccount,
+            String month,
+            double paidAmount,
+            double balance,
+            String status,
+            Instant recordedAt,
+            String externalReference,
+            String outcome,
+            String reason
+    ) {}
+
+    public record RepaymentImportSummaryResponse(
+            boolean dryRun,
+            boolean committed,
+            String bankId,
+            int totalRows,
+            int validRows,
+            int importedRows,
+            int duplicateRows,
+            int rejectedRows,
+            List<ImportPreviewRow> previewRows,
+            List<ImportRowError> errors
+    ) {}
 }
 

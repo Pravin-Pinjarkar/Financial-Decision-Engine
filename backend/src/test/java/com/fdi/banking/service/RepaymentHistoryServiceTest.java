@@ -1,12 +1,19 @@
 package com.fdi.banking.service;
 
 import com.fdi.banking.dto.RepaymentHistoryDTO.*;
+import com.fdi.banking.model.Customer;
 import com.fdi.banking.model.Enums.Role;
+import com.fdi.banking.model.Loan;
 import com.fdi.banking.model.NegotiationRequest;
 import com.fdi.banking.model.RepaymentHistory;
+import com.fdi.banking.repository.CustomerRepository;
+import com.fdi.banking.repository.LoanRepository;
 import com.fdi.banking.repository.NegotiationRequestRepository;
 import com.fdi.banking.repository.RepaymentHistoryRepository;
 import com.fdi.banking.security.UserPrincipal;
+import com.finview.platform.model.FinviewRole;
+import com.finview.platform.security.FinviewPrincipal;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -14,9 +21,14 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.NoSuchElementException;
@@ -35,8 +47,19 @@ public class RepaymentHistoryServiceTest {
     @Mock
     private NegotiationRequestRepository negotiationRequestRepository;
 
+    @Mock
+    private CustomerRepository customerRepository;
+
+    @Mock
+    private LoanRepository loanRepository;
+
     @InjectMocks
     private RepaymentHistoryService repaymentHistoryService;
+
+    @AfterEach
+    void clearSecurityContext() {
+        SecurityContextHolder.clearContext();
+    }
 
     private UserPrincipal customerPrincipal;
     private UserPrincipal otherCustomerPrincipal;
@@ -45,6 +68,8 @@ public class RepaymentHistoryServiceTest {
 
     @BeforeEach
     void setUp() {
+        repaymentHistoryService.setCustomerRepository(customerRepository);
+        repaymentHistoryService.setLoanRepository(loanRepository);
         customerPrincipal = new UserPrincipal("CUST2001", "$2a$10$dummyHash", Role.CUSTOMER, "CUST2001",
                 "Amit Sharma", true);
         otherCustomerPrincipal = new UserPrincipal("CUST2002", "$2a$10$dummyHash", Role.CUSTOMER, "CUST2002",
@@ -336,5 +361,167 @@ public class RepaymentHistoryServiceTest {
         assertEquals(1, response.content().size());
         assertEquals("LN-4829107", response.content().get(0).loanAccount());
         assertEquals("RH2001", response.content().get(0).id());
+    }
+
+    private void setFinviewBankAuth(String userId, FinviewRole role, String bankId, String customerId) {
+        FinviewPrincipal fp = FinviewPrincipal.builder()
+                .userId(userId)
+                .email(userId + "@fview.website")
+                .displayName(userId)
+                .role(role)
+                .bankId(bankId)
+                .bankName(bankId)
+                .linkedCustomerId(customerId)
+                .build();
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(fp, null, List.of()));
+    }
+
+    private MockMultipartFile csvFile(String content) {
+        return new MockMultipartFile("file", "ledger.csv", "text/csv", content.getBytes(StandardCharsets.UTF_8));
+    }
+
+    @Test
+    @DisplayName("importHistoricalLedgerCsv - Successful import visible on both Customer and Analyst portals")
+    void testCsvImport_SuccessAndVisibleInBothPortals() {
+        setFinviewBankAuth("FA-A1", FinviewRole.FINANCIAL_ANALYST, "BANK-A", null);
+        Customer cust = Customer.builder().id("CUST-A-8933").bankId("BANK-A").name("Test Customer").build();
+        Loan loan = Loan.builder().id("LOAN-A1").bankId("BANK-A").customerId("CUST-A-8933").loanAccount("LN-CUST-A-8933").build();
+        when(customerRepository.findById("CUST-A-8933")).thenReturn(Optional.of(cust));
+        when(loanRepository.findAllByCustomerIdAndLoanAccount("CUST-A-8933", "LN-CUST-A-8933")).thenReturn(List.of(loan));
+
+        List<RepaymentHistory> savedStore = new ArrayList<>();
+        when(repaymentHistoryRepository.saveAll(anyList())).thenAnswer(inv -> {
+            List<RepaymentHistory> batch = inv.getArgument(0);
+            savedStore.addAll(batch);
+            return batch;
+        });
+
+        String csv = """
+                customerId,loanAccount,month,paidAmount,balance,status,recordedAt,externalReference
+                CUST-A-8933,LN-CUST-A-8933,2026-01,18000,282000,PAID,2026-01-05T10:30:00Z,TXN-10001
+                CUST-A-8933,LN-CUST-A-8933,2026-02,18000,264000,PAID,2026-02-05T10:30:00Z,TXN-10002
+                """;
+
+        // Dry run first
+        RepaymentImportSummaryResponse preview = repaymentHistoryService.importHistoricalLedgerCsv(csvFile(csv), managerPrincipal, true);
+        assertTrue(preview.dryRun());
+        assertFalse(preview.committed());
+        assertEquals(2, preview.validRows());
+        assertEquals(0, preview.importedRows());
+        assertTrue(savedStore.isEmpty());
+
+        // Commit
+        RepaymentImportSummaryResponse committed = repaymentHistoryService.importHistoricalLedgerCsv(csvFile(csv), managerPrincipal, false);
+        assertFalse(committed.dryRun());
+        assertTrue(committed.committed());
+        assertEquals(2, committed.importedRows());
+        assertEquals(2, savedStore.size());
+        assertEquals("IMPORTED_LEDGER", savedStore.get(0).getSource());
+        assertEquals("BANK-A", savedStore.get(0).getBankId());
+
+        // Visible via Customer and Analyst retrieval endpoints
+        when(repaymentHistoryRepository.findByCustomerIdOrderByRecordedAtDesc("CUST-A-8933")).thenReturn(savedStore);
+        NegotiationRequest req = NegotiationRequest.builder()
+                .id("REQDOC-A1").requestId("REQ-A1").bankId("BANK-A").customerId("CUST-A-8933").loanAccount("LN-CUST-A-8933").build();
+        when(negotiationRequestRepository.findByRequestId("REQ-A1")).thenReturn(Optional.of(req));
+
+        RepaymentHistoryPageResponse managerPage = repaymentHistoryService.getRepaymentHistoryForManager(
+                "REQ-A1", managerPrincipal, 0, 20, null, null, null);
+        assertEquals(2, managerPage.totalElements());
+
+        setFinviewBankAuth("CUST-A-8933", FinviewRole.CUSTOMER, "BANK-A", "CUST-A-8933");
+        UserPrincipal custPrincipal = new UserPrincipal("CUST-A-8933", "$2a$10$hash", Role.CUSTOMER, "CUST-A-8933", "Test", true);
+        RepaymentHistoryPageResponse customerPage = repaymentHistoryService.getRepaymentHistoryForCustomer(
+                "CUST-A-8933", custPrincipal, 0, 20, null, null, null);
+        assertEquals(2, customerPage.totalElements());
+        assertEquals("IMPORTED_LEDGER", customerPage.content().get(0).source());
+    }
+
+    @Test
+    @DisplayName("importHistoricalLedgerCsv - Prevents duplicate imports via externalReference, fingerprint, and legacy records")
+    void testCsvImport_DuplicatePrevention() {
+        setFinviewBankAuth("FA-A1", FinviewRole.FINANCIAL_ANALYST, "BANK-A", null);
+        Customer cust = Customer.builder().id("CUST2001").bankId("BANK-A").name("Amit Sharma").build();
+        Loan loan = Loan.builder().id("LOAN2001").bankId("BANK-A").customerId("CUST2001").loanAccount("LN-4829107").build();
+        when(customerRepository.findById("CUST2001")).thenReturn(Optional.of(cust));
+        when(loanRepository.findAllByCustomerIdAndLoanAccount("CUST2001", "LN-4829107")).thenReturn(List.of(loan));
+
+        when(repaymentHistoryRepository.existsByBankIdAndCustomerIdAndExternalReference("BANK-A", "CUST2001", "TXN-DUP"))
+                .thenReturn(true);
+
+        Instant legacyTime = Instant.parse("2025-09-05T10:30:00Z");
+        RepaymentHistory legacyNullSource = RepaymentHistory.builder()
+                .id("RH2006").bankId("BANK-A").customerId("CUST2001").loanAccount("LN-4829107")
+                .month("2025-09").paid(18000).balance(380000).status("Partial").recordedAt(legacyTime).source(null).build();
+        when(repaymentHistoryRepository.findByCustomerIdOrderByRecordedAtDesc("CUST2001"))
+                .thenReturn(List.of(legacyNullSource));
+
+        String csv = """
+                customerId,loanAccount,month,paidAmount,balance,status,recordedAt,externalReference
+                CUST2001,LN-4829107,2026-01,22000,358000,PAID,2026-01-05T10:30:00Z,TXN-DUP
+                CUST2001,LN-4829107,2025-09,18000,380000,PARTIAL,2025-09-05T10:30:00Z,
+                CUST2001,LN-4829107,2026-02,22000,336000,PAID,2026-02-05T10:30:00Z,TXN-NEW
+                CUST2001,LN-4829107,2026-02,22000,336000,PAID,2026-02-05T10:30:00Z,TXN-NEW
+                """;
+
+        RepaymentImportSummaryResponse summary = repaymentHistoryService.importHistoricalLedgerCsv(csvFile(csv), managerPrincipal, false);
+        assertEquals(4, summary.totalRows());
+        assertEquals(3, summary.duplicateRows());
+        assertEquals(1, summary.importedRows());
+        assertEquals(0, summary.rejectedRows());
+        verify(repaymentHistoryRepository, times(1)).saveAll(argThat(list -> ((List<?>) list).size() == 1));
+    }
+
+    @Test
+    @DisplayName("importHistoricalLedgerCsv - Rejects invalid headers, malformed rows, invalid status, negative amounts, bad customer/loan")
+    void testCsvImport_ValidationRejections() {
+        setFinviewBankAuth("FA-A1", FinviewRole.FINANCIAL_ANALYST, "BANK-A", null);
+
+        // Invalid headers
+        assertThrows(IllegalArgumentException.class, () ->
+                repaymentHistoryService.importHistoricalLedgerCsv(csvFile("customerId,loanAccount\nC1,L1"), managerPrincipal, true));
+
+        Customer cust = Customer.builder().id("CUST-A-8933").bankId("BANK-A").build();
+        Loan loan = Loan.builder().id("LOAN-A1").bankId("BANK-A").customerId("CUST-A-8933").loanAccount("LN-CUST-A-8933").build();
+        when(customerRepository.findById("CUST-A-8933")).thenReturn(Optional.of(cust));
+        when(customerRepository.findById("CUST-UNKNOWN")).thenReturn(Optional.empty());
+        when(loanRepository.findAllByCustomerIdAndLoanAccount("CUST-A-8933", "LN-WRONG")).thenReturn(Collections.emptyList());
+
+        String badRowsCsv = """
+                customerId,loanAccount,month,paidAmount,balance,status,recordedAt,externalReference
+                CUST-A-8933,LN-CUST-A-8933
+                CUST-A-8933,LN-CUST-A-8933,2026-01,-500,282000,PAID,2026-01-05T10:30:00Z,TXN-1
+                CUST-A-8933,LN-CUST-A-8933,2026-01,18000,282000,BOGUS_STATUS,2026-01-05T10:30:00Z,TXN-2
+                CUST-UNKNOWN,LN-CUST-A-8933,2026-01,18000,282000,PAID,2026-01-05T10:30:00Z,TXN-3
+                CUST-A-8933,LN-WRONG,2026-01,18000,282000,PAID,2026-01-05T10:30:00Z,TXN-4
+                """;
+
+        RepaymentImportSummaryResponse summary = repaymentHistoryService.importHistoricalLedgerCsv(csvFile(badRowsCsv), managerPrincipal, false);
+        assertFalse(summary.committed());
+        assertEquals(0, summary.importedRows());
+        assertEquals(5, summary.rejectedRows());
+        assertEquals(5, summary.errors().size());
+        verify(repaymentHistoryRepository, never()).saveAll(anyList());
+    }
+
+    @Test
+    @DisplayName("importHistoricalLedgerCsv - Rejects cross-bank import and unauthorized customer import")
+    void testCsvImport_SecurityRejections() {
+        // Unauthorized customer
+        assertThrows(AccessDeniedException.class, () ->
+                repaymentHistoryService.importHistoricalLedgerCsv(csvFile("customerId,loanAccount,month,paidAmount,balance,status,recordedAt\nC,L,2026-01,1,1,PAID,2026-01-05T10:30:00Z"),
+                        customerPrincipal, false));
+
+        // Cross-bank import
+        setFinviewBankAuth("FA-A1", FinviewRole.FINANCIAL_ANALYST, "BANK-A", null);
+        Customer bankBCust = Customer.builder().id("CUST-B001").bankId("BANK-B").build();
+        when(customerRepository.findById("CUST-B001")).thenReturn(Optional.of(bankBCust));
+
+        String crossBankCsv = """
+                customerId,loanAccount,month,paidAmount,balance,status,recordedAt
+                CUST-B001,LN-MB-99102,2026-01,29500,490000,PAID,2026-01-05T10:30:00Z
+                """;
+        assertThrows(AccessDeniedException.class, () ->
+                repaymentHistoryService.importHistoricalLedgerCsv(csvFile(crossBankCsv), managerPrincipal, false));
     }
 }

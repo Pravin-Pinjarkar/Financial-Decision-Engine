@@ -10,4 +10,6 @@ import java.util.List;
 public interface RepaymentHistoryRepository extends MongoRepository<RepaymentHistory, String> {
     List<RepaymentHistory> findByCustomerIdOrderByRecordedAtAsc(String customerId);
     List<RepaymentHistory> findByCustomerIdOrderByRecordedAtDesc(String customerId);
+    boolean existsByBankIdAndCustomerIdAndExternalReference(String bankId, String customerId, String externalReference);
+    boolean existsByBankIdAndTransactionFingerprint(String bankId, String transactionFingerprint);
 }
