@@ -3,7 +3,12 @@ package com.finview.platform;
 import com.finview.platform.controller.GmailOAuthController;
 import com.finview.platform.security.FinviewJwtAuthenticationFilter;
 import com.finview.platform.security.FinviewJwtService;
+import com.google.api.client.googleapis.auth.oauth2.GoogleAuthorizationCodeTokenRequest;
+import com.google.api.client.googleapis.auth.oauth2.GoogleOAuthConstants;
 import com.google.api.client.googleapis.auth.oauth2.GoogleTokenResponse;
+import com.google.api.client.json.gson.GsonFactory;
+import com.google.api.client.testing.http.MockHttpTransport;
+import com.google.api.client.testing.http.MockLowLevelHttpResponse;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
@@ -90,6 +95,61 @@ class GmailOAuthControllerTest {
                         .param("state", state))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().string(containsString("Invalid or Expired State")));
+    }
+
+    @Test
+    void callbackReportsSafeGoogleOAuthErrorDetailsOnTokenResponseException() throws Exception {
+        MockHttpTransport mockTransport = new MockHttpTransport.Builder()
+                .setLowLevelHttpResponse(new MockLowLevelHttpResponse()
+                        .setStatusCode(401)
+                        .setContentType("application/json")
+                        .setContent("{\"error\":\"invalid_client\",\"error_description\":\"Unauthorized\"}"))
+                .build();
+
+        GmailOAuthController controller = new GmailOAuthController((clientId, clientSecret, code, redirectUri) ->
+                new GoogleAuthorizationCodeTokenRequest(
+                        mockTransport,
+                        GsonFactory.getDefaultInstance(),
+                        GoogleOAuthConstants.TOKEN_SERVER_URL,
+                        clientId,
+                        clientSecret,
+                        code,
+                        redirectUri)
+                        .execute());
+
+        var configureMethod = GmailOAuthController.class.getDeclaredMethod(
+                "configureForTest", String.class, String.class, String.class);
+        configureMethod.setAccessible(true);
+        configureMethod.invoke(controller, "test-client-id", "super-secret-value", "");
+
+        MockMvc mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
+
+        MvcResult authResult = mockMvc.perform(get("/api/oauth2/gmail/authorize")
+                        .header("X-Forwarded-Proto", "https")
+                        .header("X-Forwarded-Host", "finview-backend-uwcy.onrender.com"))
+                .andExpect(status().isFound())
+                .andReturn();
+
+        String query = URI.create(authResult.getResponse().getHeader("Location")).getQuery();
+        String state = null;
+        for (String param : query.split("&")) {
+            if (param.startsWith("state=")) {
+                state = URLDecoder.decode(param.substring("state=".length()), StandardCharsets.UTF_8);
+            }
+        }
+        assertNotNull(state);
+
+        // Even without X-Forwarded-* headers on callback, stored redirect_uri is preserved and safe error is rendered
+        MvcResult callbackResult = mockMvc.perform(get("/api/oauth2/gmail/callback")
+                        .param("code", "4/0A-auth-code")
+                        .param("state", state))
+                .andExpect(status().isBadGateway())
+                .andExpect(content().string(containsString("invalid_client")))
+                .andExpect(content().string(containsString("HTTP 401")))
+                .andReturn();
+
+        String body = callbackResult.getResponse().getContentAsString();
+        assertFalse(body.contains("super-secret-value"));
     }
 
     @Test

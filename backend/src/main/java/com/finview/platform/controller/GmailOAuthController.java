@@ -1,9 +1,13 @@
 package com.finview.platform.controller;
 
+import com.google.api.client.auth.oauth2.TokenErrorResponse;
+import com.google.api.client.auth.oauth2.TokenResponseException;
 import com.google.api.client.googleapis.auth.oauth2.GoogleAuthorizationCodeRequestUrl;
 import com.google.api.client.googleapis.auth.oauth2.GoogleAuthorizationCodeTokenRequest;
+import com.google.api.client.googleapis.auth.oauth2.GoogleOAuthConstants;
 import com.google.api.client.googleapis.auth.oauth2.GoogleTokenResponse;
 import com.google.api.client.googleapis.javanet.GoogleNetHttpTransport;
+import com.google.api.client.http.HttpResponseException;
 import com.google.api.client.json.gson.GsonFactory;
 import com.google.api.services.gmail.GmailScopes;
 import jakarta.servlet.http.HttpServletRequest;
@@ -42,6 +46,10 @@ public class GmailOAuthController {
 
     public static final String CALLBACK_PATH = "/api/oauth2/gmail/callback";
     private static final long STATE_TTL_SECONDS = 600L;
+    private static final int CONNECT_TIMEOUT_MS = 10_000;
+    private static final int READ_TIMEOUT_MS = 15_000;
+
+    private record PendingAuthState(Instant expiresAt, String redirectUri) {}
 
     @FunctionalInterface
     public interface TokenExchanger {
@@ -59,7 +67,7 @@ public class GmailOAuthController {
     private String configuredRedirectUri;
 
     private final TokenExchanger tokenExchanger;
-    private final ConcurrentHashMap<String, Instant> pendingStates = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, PendingAuthState> pendingStates = new ConcurrentHashMap<>();
 
     @Autowired
     public GmailOAuthController() {
@@ -88,10 +96,10 @@ public class GmailOAuthController {
         }
 
         purgeExpiredStates();
-        String state = UUID.randomUUID().toString();
-        pendingStates.put(state, Instant.now().plusSeconds(STATE_TTL_SECONDS));
-
         String redirectUri = resolveRedirectUri(request);
+        String state = UUID.randomUUID().toString();
+        pendingStates.put(state, new PendingAuthState(Instant.now().plusSeconds(STATE_TTL_SECONDS), redirectUri));
+
         String authUrl = new GoogleAuthorizationCodeRequestUrl(
                 gmailClientId.trim(),
                 redirectUri,
@@ -129,7 +137,8 @@ public class GmailOAuthController {
                             "No authorization code was provided in the callback request."));
         }
 
-        if (!isConfigured(state) || !consumeValidState(state)) {
+        PendingAuthState authState = isConfigured(state) ? consumeValidState(state) : null;
+        if (authState == null) {
             log.warn("GMAIL_OAUTH_CALLBACK_INVALID_STATE");
             return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                     .contentType(MediaType.TEXT_HTML)
@@ -144,7 +153,9 @@ public class GmailOAuthController {
                             "GMAIL_CLIENT_ID and GMAIL_CLIENT_SECRET must be set on the server."));
         }
 
-        String redirectUri = resolveRedirectUri(request);
+        String redirectUri = isConfigured(authState.redirectUri())
+                ? authState.redirectUri()
+                : resolveRedirectUri(request);
         try {
             GoogleTokenResponse tokenResponse = tokenExchanger.exchange(
                     gmailClientId.trim(),
@@ -168,13 +179,35 @@ public class GmailOAuthController {
                     .headers(headers)
                     .contentType(MediaType.TEXT_HTML)
                     .body(renderSuccessHtml(refreshToken));
+        } catch (TokenResponseException ex) {
+            TokenErrorResponse details = ex.getDetails();
+            String oauthError = details != null && isConfigured(details.getError()) ? details.getError() : "token_error";
+            String oauthDesc = details != null && isConfigured(details.getErrorDescription())
+                    ? sanitizeErrorText(details.getErrorDescription())
+                    : "none";
+            log.error("GMAIL_OAUTH_CALLBACK_EXCHANGE_FAILED redirectUri={} statusCode={} oauthError={} description={}",
+                    redirectUri, ex.getStatusCode(), oauthError, oauthDesc);
+            return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
+                    .contentType(MediaType.TEXT_HTML)
+                    .body(renderHtml("Token Exchange Failed (" + oauthError + ")",
+                            "Google OAuth returned HTTP " + ex.getStatusCode() + " (" + oauthError + ": " + oauthDesc
+                                    + "). Verify GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET, and Authorized Redirect URI."));
+        } catch (HttpResponseException ex) {
+            log.error("GMAIL_OAUTH_CALLBACK_EXCHANGE_FAILED redirectUri={} statusCode={} exceptionClass={}",
+                    redirectUri, ex.getStatusCode(), ex.getClass().getSimpleName());
+            return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
+                    .contentType(MediaType.TEXT_HTML)
+                    .body(renderHtml("Token Exchange Failed (HTTP " + ex.getStatusCode() + ")",
+                            "Google OAuth returned HTTP " + ex.getStatusCode()
+                                    + ". Verify GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET, and Authorized Redirect URI."));
         } catch (Exception ex) {
-            log.error("GMAIL_OAUTH_CALLBACK_EXCHANGE_FAILED redirectUri={} exceptionClass={}",
-                    redirectUri, ex.getClass().getSimpleName());
+            log.error("GMAIL_OAUTH_CALLBACK_EXCHANGE_FAILED redirectUri={} exceptionClass={} detail={}",
+                    redirectUri, ex.getClass().getSimpleName(), sanitizeErrorText(ex.getMessage()));
             return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
                     .contentType(MediaType.TEXT_HTML)
                     .body(renderHtml("Token Exchange Failed",
-                            "Failed to exchange the authorization code with Google OAuth. Verify your GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET, and Authorized Redirect URI."));
+                            "Failed to exchange the authorization code with Google OAuth (" + ex.getClass().getSimpleName()
+                                    + "). Verify your GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET, and Authorized Redirect URI."));
         }
     }
 
@@ -195,15 +228,18 @@ public class GmailOAuthController {
         return scheme + "://" + host + CALLBACK_PATH;
     }
 
-    private boolean consumeValidState(String state) {
+    private PendingAuthState consumeValidState(String state) {
         purgeExpiredStates();
-        Instant expiresAt = pendingStates.remove(state);
-        return expiresAt != null && expiresAt.isAfter(Instant.now());
+        PendingAuthState authState = pendingStates.remove(state);
+        if (authState == null || !authState.expiresAt().isAfter(Instant.now())) {
+            return null;
+        }
+        return authState;
     }
 
     private void purgeExpiredStates() {
         Instant now = Instant.now();
-        pendingStates.entrySet().removeIf(entry -> entry.getValue().isBefore(now));
+        pendingStates.entrySet().removeIf(entry -> entry.getValue().expiresAt().isBefore(now));
     }
 
     private static GoogleTokenResponse exchangeCodeWithGoogle(
@@ -211,14 +247,27 @@ public class GmailOAuthController {
             String clientSecret,
             String code,
             String redirectUri) throws GeneralSecurityException, IOException {
-        return new GoogleAuthorizationCodeTokenRequest(
+        GoogleAuthorizationCodeTokenRequest tokenRequest = new GoogleAuthorizationCodeTokenRequest(
                 GoogleNetHttpTransport.newTrustedTransport(),
                 GsonFactory.getDefaultInstance(),
+                GoogleOAuthConstants.TOKEN_SERVER_URL,
                 clientId,
                 clientSecret,
                 code,
-                redirectUri)
-                .execute();
+                redirectUri);
+        tokenRequest.setRequestInitializer(httpRequest -> {
+            httpRequest.setConnectTimeout(CONNECT_TIMEOUT_MS);
+            httpRequest.setReadTimeout(READ_TIMEOUT_MS);
+        });
+        return tokenRequest.execute();
+    }
+
+    private static String sanitizeErrorText(String value) {
+        if (value == null) {
+            return "unknown";
+        }
+        String singleLine = value.replaceAll("[\\r\\n]+", " ").trim();
+        return singleLine.length() > 200 ? singleLine.substring(0, 200) : singleLine;
     }
 
     private static boolean isConfigured(String value) {
