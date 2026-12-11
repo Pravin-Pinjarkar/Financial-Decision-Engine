@@ -211,9 +211,14 @@ public class FinviewEmailService {
             return true;
         } catch (Exception primaryEx) {
             String primaryCat = classifySmtpException(primaryEx);
-            log.warn("[EmailFlow] Primary Gmail SMTP ({}:{}) failed correlationId={} category={} exceptionClass={} error={}. Trying SSL port 465 fallback.",
+            log.warn("[EmailFlow] Primary Gmail SMTP ({}:{}) failed correlationId={} category={} exceptionClass={} error={}.",
                     mailHost, mailPort, cid, primaryCat, primaryEx.getClass().getName(), primaryEx.getMessage(), primaryEx);
+            if (username == null || username.isBlank() || password == null || password.isBlank()) {
+                MDC.put("smtpFailureCategory", primaryCat);
+                return false;
+            }
             try {
+                log.info("[EmailFlow] Trying SSL port 465 fallback correlationId={}", cid);
                 sendWithSender(buildSmtpSender(465, true), toEmail, subject, htmlBody);
                 return true;
             } catch (Exception fallbackEx) {
