@@ -513,10 +513,10 @@ export default function LandingPage() {
 
           <div className="pt-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-400">
             <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3 text-center sm:text-left">
-              <span>Copyright © 2026 FinView. All rights reserved.</span>
+              <span>© 2026 FinView. All rights reserved.</span>
               <span className="hidden sm:inline text-slate-600">·</span>
               <span>
-                Developed by <span className="text-[#D69A65] font-medium">FINVIEW Security Team</span> (Pravin Pinjarkar · Sakshi Tupe · Arnav Sowale · Sayali Wagh)
+                Developed by <span className="text-[#D69A65] font-medium">FINVIEW Security Team</span> (<strong className="font-bold text-slate-200">Pravin Pinjarkar · Sakshi Tupe · Arnav Sowale · Sayali Wagh</strong>)
               </span>
             </div>
             <div className="flex items-center gap-5">
@@ -542,8 +542,8 @@ export default function LandingPage() {
                 {policyModal === 'privacy'
                   ? 'Privacy Policy'
                   : policyModal === 'terms'
-                  ? 'Terms of Use'
-                  : 'Security Information'}
+                    ? 'Terms of Use'
+                    : 'Security Information'}
               </h3>
               <button type="button" onClick={() => setPolicyModal(null)} className="text-slate-400 hover:text-white cursor-pointer">
                 <X className="w-5 h-5" />
