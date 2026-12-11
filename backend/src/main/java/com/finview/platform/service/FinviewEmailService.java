@@ -133,7 +133,7 @@ public class FinviewEmailService {
                 </html>
                 """.formatted(toEmail, otpCode);
 
-            if (sendViaSmtp(toEmail, "FinView Security - Your 2FA Verification Token", htmlBody, "2FA")) {
+            if (sendViaSmtp(toEmail, "FinView Security - Your 2FA Verification Token", htmlBody, "2FA", System.currentTimeMillis())) {
                 log.info("Live 2FA OTP email successfully dispatched via Gmail SMTP to {}", maskedTo);
                 return true;
             }
@@ -188,26 +188,29 @@ public class FinviewEmailService {
                 </html>
                 """.formatted(toEmail, otpCode);
 
+            long startMs = System.currentTimeMillis();
             String subject = "FINVIEW Security: Password Reset Verification Code";
-            if (sendViaSmtp(toEmail, subject, htmlBody, cid)) {
-                log.info("[EmailFlow] SMTP_SEND_SUCCESS correlationId={} recipient={}", cid, maskedTo);
+            if (sendViaSmtp(toEmail, subject, htmlBody, cid, startMs)) {
+                log.info("[EmailFlow] SMTP_SEND_SUCCESS correlationId={} elapsedMs={} recipient={}",
+                        cid, System.currentTimeMillis() - startMs, maskedTo);
                 return true;
             }
-            log.error("[EmailFlow] SMTP_SEND_FAILURE correlationId={} category={} recipient={}",
-                    cid, MDC.get("smtpFailureCategory"), maskedTo);
+            log.error("[EmailFlow] SMTP_SEND_FAILED correlationId={} category={} elapsedMs={} recipient={}",
+                    cid, MDC.get("smtpFailureCategory"), System.currentTimeMillis() - startMs, maskedTo);
             return false;
         } catch (Exception ex) {
             MDC.put("smtpFailureCategory", classifySmtpException(ex));
-            log.error("[EmailFlow] SMTP_SEND_FAILURE correlationId={} exceptionClass={} recipient={} error={}",
+            log.error("[EmailFlow] SMTP_SEND_FAILED correlationId={} exceptionClass={} recipient={} error={}",
                     cid, ex.getClass().getName(), maskedTo, ex.getMessage(), ex);
             return false;
         }
     }
 
-    private boolean sendViaSmtp(String toEmail, String subject, String htmlBody, String cid) {
+    private boolean sendViaSmtp(String toEmail, String subject, String htmlBody, String cid, long startMs) {
         if ((username == null || username.isBlank() || password == null || password.isBlank()) && injectedMailSender == null) {
             MDC.put("smtpFailureCategory", "SMTP_CREDENTIALS_MISSING");
-            log.warn("[EmailFlow] SMTP_SEND_FAILED correlationId={} category=SMTP_CREDENTIALS_MISSING", cid);
+            log.warn("[EmailFlow] SMTP_CONNECTION_FAILED correlationId={} category=SMTP_CREDENTIALS_MISSING elapsedMs={}",
+                    cid, System.currentTimeMillis() - startMs);
             return false;
         }
         try {
@@ -215,8 +218,15 @@ public class FinviewEmailService {
             return true;
         } catch (Exception primaryEx) {
             String primaryCat = classifySmtpException(primaryEx);
-            log.warn("[EmailFlow] Primary Gmail SMTP ({}:{}) failed correlationId={} category={} exceptionClass={} error={}.",
-                    mailHost, mailPort, cid, primaryCat, primaryEx.getClass().getName(), primaryEx.getMessage(), primaryEx);
+            long elapsed = System.currentTimeMillis() - startMs;
+            if ("SMTP_CONNECTION_TIMEOUT".equals(primaryCat)) {
+                MDC.put("smtpFailureCategory", primaryCat);
+                log.error("[EmailFlow] SMTP_CONNECTION_FAILED correlationId={} host={} port={} category={} elapsedMs={} exceptionClass={} error={}",
+                        cid, mailHost, mailPort, primaryCat, elapsed, primaryEx.getClass().getName(), primaryEx.getMessage(), primaryEx);
+                return false;
+            }
+            log.warn("[EmailFlow] Primary Gmail SMTP ({}:{}) failed correlationId={} category={} elapsedMs={} exceptionClass={} error={}.",
+                    mailHost, mailPort, cid, primaryCat, elapsed, primaryEx.getClass().getName(), primaryEx.getMessage(), primaryEx);
             if (username == null || username.isBlank() || password == null || password.isBlank()) {
                 MDC.put("smtpFailureCategory", primaryCat);
                 return false;
@@ -228,8 +238,8 @@ public class FinviewEmailService {
             } catch (Exception fallbackEx) {
                 String fallbackCat = classifySmtpException(fallbackEx);
                 MDC.put("smtpFailureCategory", fallbackCat);
-                log.error("[EmailFlow] SMTP_SEND_FAILED fallback (port 465) correlationId={} category={} exceptionClass={} error={}",
-                        cid, fallbackCat, fallbackEx.getClass().getName(), fallbackEx.getMessage(), fallbackEx);
+                log.error("[EmailFlow] SMTP_CONNECTION_FAILED fallback (port 465) correlationId={} category={} elapsedMs={} exceptionClass={} error={}",
+                        cid, fallbackCat, System.currentTimeMillis() - startMs, fallbackEx.getClass().getName(), fallbackEx.getMessage(), fallbackEx);
                 return false;
             }
         }

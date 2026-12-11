@@ -664,6 +664,7 @@ public class FinviewAuthService {
             throw new UserNotFoundException("User not found with this email");
         }
         log.info("[AuthFlow] REGISTERED_USER_FOUND correlationId={}", corrId);
+        log.info("[AuthFlow] USER_LOOKUP_SUCCESS correlationId={}", corrId);
 
         FinviewUserDocument user = optUser.get();
         if (!user.isActive()) {
