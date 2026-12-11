@@ -151,6 +151,10 @@ public class FinviewEmailService {
         String cid = corrId();
         String maskedTo = maskEmail(toEmail);
         MDC.remove("smtpFailureCategory");
+        log.info("[EmailFlow] SMTP_CONFIGURATION_CHECK correlationId={} host={} port={} userConfigured={} passConfigured={}",
+                cid, mailHost, mailPort, username != null && !username.isBlank(), password != null && !password.isBlank());
+        log.info("[EmailFlow] SMTP_CONNECTION_STARTED correlationId={} host={} port={} recipient={}",
+                cid, mailHost, mailPort, maskedTo);
         log.info("[EmailFlow] SMTP_SEND_STARTED correlationId={} host={} port={} recipient={}",
                 cid, mailHost, mailPort, maskedTo);
         try {
@@ -186,15 +190,15 @@ public class FinviewEmailService {
 
             String subject = "FINVIEW Security: Password Reset Verification Code";
             if (sendViaSmtp(toEmail, subject, htmlBody, cid)) {
-                log.info("[EmailFlow] SMTP_SEND_SUCCEEDED correlationId={} recipient={}", cid, maskedTo);
+                log.info("[EmailFlow] SMTP_SEND_SUCCESS correlationId={} recipient={}", cid, maskedTo);
                 return true;
             }
-            log.error("[EmailFlow] SMTP_SEND_FAILED correlationId={} category={} recipient={}",
+            log.error("[EmailFlow] SMTP_SEND_FAILURE correlationId={} category={} recipient={}",
                     cid, MDC.get("smtpFailureCategory"), maskedTo);
             return false;
         } catch (Exception ex) {
             MDC.put("smtpFailureCategory", classifySmtpException(ex));
-            log.error("[EmailFlow] SMTP_SEND_FAILED correlationId={} exceptionClass={} recipient={} error={}",
+            log.error("[EmailFlow] SMTP_SEND_FAILURE correlationId={} exceptionClass={} recipient={} error={}",
                     cid, ex.getClass().getName(), maskedTo, ex.getMessage(), ex);
             return false;
         }

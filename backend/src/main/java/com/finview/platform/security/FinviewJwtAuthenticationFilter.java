@@ -52,7 +52,7 @@ public class FinviewJwtAuthenticationFilter extends OncePerRequestFilter {
             }
             request.setAttribute("finview.correlationId", corrId);
             org.slf4j.MDC.put("correlationId", corrId);
-            log.info("[AuthFlow] FORGOT_PASSWORD_REQUEST_RECEIVED correlationId={} method={} path={}", corrId, request.getMethod(), path);
+            log.info("[AuthFlow] FORGOT_PASSWORD_RECEIVED correlationId={} method={} path={}", corrId, request.getMethod(), path);
             log.info("[AuthFlow] SECURITY_FILTER_PASSED correlationId={} publicEndpoint=true", corrId);
         }
         return skip;

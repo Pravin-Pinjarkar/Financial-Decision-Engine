@@ -656,13 +656,14 @@ public class FinviewAuthService {
             corrId = UUID.randomUUID().toString().substring(0, 8);
             org.slf4j.MDC.put("correlationId", corrId);
         }
-        log.info("[AuthFlow] USER_LOOKUP_STARTED correlationId={}", corrId);
+        log.info("[AuthFlow] USER_REPOSITORY_LOOKUP_STARTED correlationId={}", corrId);
         Optional<FinviewUserDocument> optUser = userRepo.findByEmailIgnoreCase(email);
         boolean found = optUser.isPresent();
-        log.info("[AuthFlow] USER_LOOKUP_COMPLETED correlationId={} found={}", corrId, found);
+        log.info("[AuthFlow] USER_REPOSITORY_LOOKUP_COMPLETED correlationId={} found={}", corrId, found);
         if (!found) {
             throw new UserNotFoundException("User not found with this email");
         }
+        log.info("[AuthFlow] REGISTERED_USER_FOUND correlationId={}", corrId);
 
         FinviewUserDocument user = optUser.get();
         if (!user.isActive()) {
@@ -856,7 +857,7 @@ public class FinviewAuthService {
             user.setResetOtpSentAt(null);
             userRepo.save(user);
             throw new IllegalStateException(
-                    "Unable to deliver verification email at this time. Please verify SMTP/RESEND_API_KEY configuration on the server.");
+                    "Unable to deliver verification email at this time. Please try again later.");
         }
         if (auditService != null) {
             auditService.recordForBank(
