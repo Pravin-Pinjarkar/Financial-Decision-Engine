@@ -616,6 +616,15 @@ public class FinviewAuthService {
         public UserNotFoundException(String message) { super(message); }
     }
 
+    public static class EmailDeliveryException extends IllegalStateException {
+        private final String category;
+        public EmailDeliveryException(String message, String category) {
+            super(message);
+            this.category = category != null ? category : "SMTP_SEND_FAILED";
+        }
+        public String getCategory() { return category; }
+    }
+
     private void enforceResetRateLimit(String key, int maxRequests, long windowSeconds) {
         if (key == null || key.isBlank()) return;
         Instant now = Instant.now();
@@ -647,6 +656,7 @@ public class FinviewAuthService {
             corrId = UUID.randomUUID().toString().substring(0, 8);
             org.slf4j.MDC.put("correlationId", corrId);
         }
+        log.info("[AuthFlow] USER_LOOKUP_STARTED correlationId={}", corrId);
         Optional<FinviewUserDocument> optUser = userRepo.findByEmailIgnoreCase(email);
         boolean found = optUser.isPresent();
         log.info("[AuthFlow] USER_LOOKUP_COMPLETED correlationId={} found={}", corrId, found);
@@ -672,7 +682,7 @@ public class FinviewAuthService {
         user.setResetTokenHash(null);
         user.setResetTokenExpiresAt(null);
         userRepo.save(user);
-        log.info("[AuthFlow] OTP_GENERATED correlationId={} expiresInSeconds=300", corrId);
+        log.info("[AuthFlow] OTP_GENERATION_COMPLETED correlationId={} expiresInSeconds=300", corrId);
 
         boolean dispatched = emailService.sendPasswordResetOtpEmail(user.getEmail(), otp);
         if (!dispatched) {
@@ -681,7 +691,8 @@ public class FinviewAuthService {
             user.setResetOtpAttempts(0);
             user.setResetOtpSentAt(null);
             userRepo.save(user);
-            throw new IllegalStateException("Unable to deliver verification email at this time. Please try again later.");
+            String category = org.slf4j.MDC.get("smtpFailureCategory");
+            throw new EmailDeliveryException("Unable to deliver verification email at this time. Please try again later.", category);
         }
 
         if (auditService != null) {

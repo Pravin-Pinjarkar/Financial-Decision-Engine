@@ -64,15 +64,17 @@ public class FinviewEmailService {
             return injectedMailSender;
         }
         JavaMailSenderImpl impl = new JavaMailSenderImpl();
-        impl.setHost(mailHost != null && !mailHost.isBlank() ? mailHost : "smtp.gmail.com");
+        String effectiveHost = mailHost != null && !mailHost.isBlank() ? mailHost.trim() : "smtp.gmail.com";
+        impl.setHost(effectiveHost);
         int effectivePort = portOverride > 0 ? portOverride : (mailPort > 0 ? mailPort : 587);
         impl.setPort(effectivePort);
-        impl.setUsername(username);
-        impl.setPassword(password);
+        impl.setUsername(username != null ? username.trim() : "");
+        impl.setPassword(password != null ? password.replaceAll("\\s+", "") : "");
 
         Properties props = impl.getJavaMailProperties();
         props.put("mail.transport.protocol", "smtp");
         props.put("mail.smtp.auth", "true");
+        props.put("mail.smtp.ssl.trust", effectiveHost);
         if (useSsl || effectivePort == 465) {
             props.put("mail.smtp.ssl.enable", "true");
             props.put("mail.smtp.starttls.enable", "false");
@@ -81,9 +83,9 @@ public class FinviewEmailService {
             props.put("mail.smtp.starttls.required", "true");
         }
         props.put("mail.smtp.ssl.protocols", "TLSv1.2 TLSv1.3");
-        props.put("mail.smtp.connectiontimeout", "6000");
-        props.put("mail.smtp.timeout", "6000");
-        props.put("mail.smtp.writetimeout", "6000");
+        props.put("mail.smtp.connectiontimeout", "10000");
+        props.put("mail.smtp.timeout", "10000");
+        props.put("mail.smtp.writetimeout", "10000");
         return impl;
     }
 
@@ -148,7 +150,9 @@ public class FinviewEmailService {
     public boolean sendPasswordResetOtpEmail(String toEmail, String otpCode) {
         String cid = corrId();
         String maskedTo = maskEmail(toEmail);
-        log.info("[EmailFlow] Gmail SMTP sending started correlationId={} recipient={}", cid, maskedTo);
+        MDC.remove("smtpFailureCategory");
+        log.info("[EmailFlow] SMTP_SEND_STARTED correlationId={} host={} port={} recipient={}",
+                cid, mailHost, mailPort, maskedTo);
         try {
             String htmlBody = """
                 <!DOCTYPE html>
@@ -182,36 +186,68 @@ public class FinviewEmailService {
 
             String subject = "FINVIEW Security: Password Reset Verification Code";
             if (sendViaSmtp(toEmail, subject, htmlBody, cid)) {
-                log.info("[EmailFlow] Gmail SMTP sending succeeded correlationId={} recipient={}", cid, maskedTo);
+                log.info("[EmailFlow] SMTP_SEND_SUCCEEDED correlationId={} recipient={}", cid, maskedTo);
                 return true;
             }
-            log.error("[EmailFlow] Gmail SMTP sending failed correlationId={} recipient={}", cid, maskedTo);
+            log.error("[EmailFlow] SMTP_SEND_FAILED correlationId={} category={} recipient={}",
+                    cid, MDC.get("smtpFailureCategory"), maskedTo);
             return false;
         } catch (Exception ex) {
-            log.error("[EmailFlow] Gmail SMTP sending failed correlationId={} recipient={} error={}", cid, maskedTo, ex.getMessage());
+            MDC.put("smtpFailureCategory", classifySmtpException(ex));
+            log.error("[EmailFlow] SMTP_SEND_FAILED correlationId={} exceptionClass={} recipient={} error={}",
+                    cid, ex.getClass().getName(), maskedTo, ex.getMessage(), ex);
             return false;
         }
     }
 
     private boolean sendViaSmtp(String toEmail, String subject, String htmlBody, String cid) {
         if ((username == null || username.isBlank() || password == null || password.isBlank()) && injectedMailSender == null) {
-            log.warn("[EmailFlow] SMTP credentials (EMAIL_USER / EMAIL_PASS) are not configured correlationId={}", cid);
+            MDC.put("smtpFailureCategory", "SMTP_CREDENTIALS_MISSING");
+            log.warn("[EmailFlow] SMTP_SEND_FAILED correlationId={} category=SMTP_CREDENTIALS_MISSING", cid);
             return false;
         }
         try {
             sendWithSender(buildSmtpSender(0, false), toEmail, subject, htmlBody);
             return true;
         } catch (Exception primaryEx) {
-            log.warn("[EmailFlow] Primary Gmail SMTP ({}:{}) failed correlationId={}: {}. Trying SSL port 465 fallback.",
-                    mailHost, mailPort, cid, primaryEx.getMessage());
+            String primaryCat = classifySmtpException(primaryEx);
+            log.warn("[EmailFlow] Primary Gmail SMTP ({}:{}) failed correlationId={} category={} exceptionClass={} error={}. Trying SSL port 465 fallback.",
+                    mailHost, mailPort, cid, primaryCat, primaryEx.getClass().getName(), primaryEx.getMessage(), primaryEx);
             try {
                 sendWithSender(buildSmtpSender(465, true), toEmail, subject, htmlBody);
                 return true;
             } catch (Exception fallbackEx) {
-                log.error("[EmailFlow] Gmail SMTP fallback (port 465) also failed correlationId={}: {}", cid, fallbackEx.getMessage());
+                String fallbackCat = classifySmtpException(fallbackEx);
+                MDC.put("smtpFailureCategory", fallbackCat);
+                log.error("[EmailFlow] SMTP_SEND_FAILED fallback (port 465) correlationId={} category={} exceptionClass={} error={}",
+                        cid, fallbackCat, fallbackEx.getClass().getName(), fallbackEx.getMessage(), fallbackEx);
                 return false;
             }
         }
+    }
+
+    private String classifySmtpException(Throwable ex) {
+        StringBuilder sb = new StringBuilder();
+        Throwable cur = ex;
+        while (cur != null) {
+            sb.append(cur.getClass().getName()).append(' ');
+            if (cur.getMessage() != null) sb.append(cur.getMessage()).append(' ');
+            cur = cur.getCause();
+        }
+        String msg = sb.toString().toLowerCase();
+        if (msg.contains("authenticationfailed") || msg.contains("535") || msg.contains("username and password not accepted")) {
+            return "SMTP_AUTH_FAILED";
+        }
+        if (msg.contains("timed out") || msg.contains("timeout") || msg.contains("connect") || msg.contains("unreachable")) {
+            return "SMTP_CONNECTION_TIMEOUT";
+        }
+        if (msg.contains("ssl") || msg.contains("tls") || msg.contains("handshake") || msg.contains("certificate")) {
+            return "SMTP_TLS_FAILED";
+        }
+        if (msg.contains("sender") || msg.contains("address")) {
+            return "SMTP_INVALID_SENDER";
+        }
+        return "SMTP_SEND_FAILED";
     }
 
     private void sendWithSender(JavaMailSender sender, String toEmail, String subject, String htmlBody) throws Exception {

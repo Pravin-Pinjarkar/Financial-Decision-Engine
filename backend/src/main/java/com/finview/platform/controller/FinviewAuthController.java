@@ -181,7 +181,7 @@ public class FinviewAuthController {
             jakarta.servlet.http.HttpServletRequest httpRequest) {
         String corrId = resolveCorrelationId(httpRequest);
         org.slf4j.MDC.put("correlationId", corrId);
-        log.info("[AuthFlow] CONTROLLER_ENTERED correlationId={} endpoint=/api/auth/forgot-password", corrId);
+        log.info("[AuthFlow] AUTH_CONTROLLER_ENTERED correlationId={} endpoint=/api/auth/forgot-password", corrId);
         try {
             String forwarded = httpRequest != null ? httpRequest.getHeader("X-Forwarded-For") : null;
             String clientIp = (forwarded != null && !forwarded.isBlank())
@@ -194,12 +194,29 @@ public class FinviewAuthController {
         } catch (FinviewAuthService.TooManyRequestsException ex) {
             return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
                     .body(Map.of("error", "Too Many Requests", "correlationId", corrId, "message", ex.getMessage()));
+        } catch (AccessDeniedException ex) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("error", "Forbidden", "correlationId", corrId, "message", ex.getMessage()));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of("error", "Bad Request", "correlationId", corrId, "message", ex.getMessage()));
+        } catch (FinviewAuthService.EmailDeliveryException ex) {
+            log.error("[AuthFlow] FORGOT_PASSWORD_503 correlationId={} category={} error={}", corrId, ex.getCategory(), ex.getMessage());
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .body(Map.of(
+                            "error", "Email Delivery Unavailable",
+                            "category", ex.getCategory(),
+                            "correlationId", corrId,
+                            "message", ex.getMessage()));
         } catch (IllegalStateException ex) {
+            log.error("[AuthFlow] FORGOT_PASSWORD_503 correlationId={} error={}", corrId, ex.getMessage(), ex);
             return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
                     .body(Map.of("error", "Email Delivery Unavailable", "correlationId", corrId, "message", ex.getMessage()));
         } catch (Exception ex) {
-            return ResponseEntity.badRequest()
-                    .body(Map.of("error", "Bad Request", "correlationId", corrId, "message", ex.getMessage()));
+            log.error("[AuthFlow] FORGOT_PASSWORD_500 correlationId={} exceptionClass={} error={}",
+                    corrId, ex.getClass().getName(), ex.getMessage(), ex);
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(Map.of("error", "Internal Server Error", "correlationId", corrId, "message", "An unexpected error occurred."));
         } finally {
             org.slf4j.MDC.remove("correlationId");
         }
