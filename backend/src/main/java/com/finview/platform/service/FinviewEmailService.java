@@ -1,9 +1,11 @@
 package com.finview.platform.service;
 
+import com.google.api.client.googleapis.auth.oauth2.GoogleOAuthConstants;
 import com.google.api.client.googleapis.javanet.GoogleNetHttpTransport;
 import com.google.api.client.googleapis.json.GoogleJsonResponseException;
 import com.google.api.client.http.HttpRequestInitializer;
-import com.google.api.client.http.javanet.NetHttpTransport;
+import com.google.api.client.http.HttpResponseException;
+import com.google.api.client.http.HttpTransport;
 import com.google.api.client.json.gson.GsonFactory;
 import com.google.api.services.gmail.Gmail;
 import com.google.api.services.gmail.model.Message;
@@ -22,9 +24,13 @@ import org.springframework.stereotype.Service;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.net.SocketException;
 import java.net.SocketTimeoutException;
+import java.net.URI;
+import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
+import javax.net.ssl.SSLException;
 import java.util.Base64;
 import java.util.Properties;
 import java.util.UUID;
@@ -170,20 +176,37 @@ public class FinviewEmailService {
             String category = classifyGmailException(ex);
             int statusCode = extractStatusCode(ex);
             MDC.put(MDC_FAILURE_CATEGORY_KEY, category);
-            log.error("GMAIL_API_SEND_FAILED corrId={} recipient={} type={} category={} statusCode={} elapsedMs={} exceptionClass={} detail={}",
+            log.error("GMAIL_API_SEND_FAILED corrId={} recipient={} type={} category={} statusCode={} elapsedMs={} exceptionClass={} causeChain={} detail={}",
                     correlationId, maskedRecipient, emailType, category, statusCode, elapsedMs,
-                    ex.getClass().getSimpleName(), safeMessage(ex));
+                    ex.getClass().getSimpleName(), formatCauseChain(ex), safeMessage(ex));
             return false;
         }
     }
 
     private static Gmail buildDefaultGmailClient(String clientId, String clientSecret, String refreshToken)
             throws GeneralSecurityException, IOException {
-        NetHttpTransport httpTransport = GoogleNetHttpTransport.newTrustedTransport();
+        return buildGmailClientWithTransport(
+                GoogleNetHttpTransport.newTrustedTransport(),
+                clientId,
+                clientSecret,
+                refreshToken);
+    }
+
+    /**
+     * Builds a {@link Gmail} client using the provided {@link HttpTransport} for both
+     * OAuth 2.0 token refresh ({@code https://oauth2.googleapis.com/token}) and Gmail API calls.
+     */
+    public static Gmail buildGmailClientWithTransport(
+            HttpTransport httpTransport,
+            String clientId,
+            String clientSecret,
+            String refreshToken) {
         UserCredentials credentials = UserCredentials.newBuilder()
                 .setClientId(clientId)
                 .setClientSecret(clientSecret)
                 .setRefreshToken(refreshToken)
+                .setTokenServerUri(URI.create(GoogleOAuthConstants.TOKEN_SERVER_URL))
+                .setHttpTransportFactory(() -> httpTransport)
                 .build();
 
         HttpCredentialsAdapter credentialsAdapter = new HttpCredentialsAdapter(credentials);
@@ -219,34 +242,67 @@ public class FinviewEmailService {
     }
 
     static String classifyGmailException(Throwable ex) {
-        if (ex instanceof GoogleJsonResponseException jsonEx) {
-            int code = jsonEx.getStatusCode();
-            if (code == 401) {
-                return "GMAIL_OAUTH_INVALID";
-            }
-            if (code == 403) {
-                return "GMAIL_API_FORBIDDEN";
-            }
-            if (code == 429) {
-                return "GMAIL_RATE_LIMITED";
-            }
-            if (code >= 500) {
-                return "GMAIL_API_SERVER_ERROR";
-            }
-            return "GMAIL_API_REJECTED";
-        }
-
         Throwable cursor = ex;
         while (cursor != null) {
+            if (cursor instanceof GoogleJsonResponseException jsonEx) {
+                int code = jsonEx.getStatusCode();
+                if (code == 401) {
+                    return "GMAIL_OAUTH_INVALID";
+                }
+                if (code == 403) {
+                    return "GMAIL_API_FORBIDDEN";
+                }
+                if (code == 429) {
+                    return "GMAIL_RATE_LIMITED";
+                }
+                if (code >= 500) {
+                    return "GMAIL_API_SERVER_ERROR";
+                }
+                return "GMAIL_API_REJECTED";
+            }
+
+            if (cursor instanceof HttpResponseException httpEx) {
+                String content = httpEx.getContent() != null ? httpEx.getContent().toLowerCase() : "";
+                if (content.contains("invalid_grant") || content.contains("token has been expired or revoked")) {
+                    return "GMAIL_OAUTH_INVALID_GRANT";
+                }
+                if (content.contains("invalid_client") || content.contains("unauthorized_client")) {
+                    return "GMAIL_OAUTH_INVALID_CLIENT";
+                }
+                if (content.contains("insufficient") || content.contains("access_denied") || httpEx.getStatusCode() == 403) {
+                    return "GMAIL_API_FORBIDDEN";
+                }
+                if (httpEx.getStatusCode() == 401) {
+                    return "GMAIL_OAUTH_INVALID";
+                }
+                if (httpEx.getStatusCode() == 429) {
+                    return "GMAIL_RATE_LIMITED";
+                }
+                if (httpEx.getStatusCode() >= 500) {
+                    return "GMAIL_API_SERVER_ERROR";
+                }
+            }
+
             if (cursor instanceof SocketTimeoutException) {
                 return "GMAIL_API_TIMEOUT";
             }
+            if (cursor instanceof UnknownHostException
+                    || cursor instanceof SocketException
+                    || cursor instanceof SSLException) {
+                return "GMAIL_API_NETWORK_ERROR";
+            }
+
             String msg = cursor.getMessage() != null ? cursor.getMessage().toLowerCase() : "";
-            if (msg.contains("invalid_grant")
-                    || msg.contains("invalid_client")
-                    || msg.contains("unauthorized_client")
-                    || msg.contains("token has been expired or revoked")
-                    || msg.contains("error getting access token")) {
+            if (msg.contains("invalid_grant") || msg.contains("token has been expired or revoked")) {
+                return "GMAIL_OAUTH_INVALID_GRANT";
+            }
+            if (msg.contains("invalid_client") || msg.contains("unauthorized_client")) {
+                return "GMAIL_OAUTH_INVALID_CLIENT";
+            }
+            if (msg.contains("insufficient") || msg.contains("scope")) {
+                return "GMAIL_API_FORBIDDEN";
+            }
+            if (msg.contains("error getting access token")) {
                 return "GMAIL_OAUTH_INVALID";
             }
             if (msg.contains("timed out") || msg.contains("timeout")) {
@@ -259,18 +315,59 @@ public class FinviewEmailService {
     }
 
     private static int extractStatusCode(Throwable ex) {
-        if (ex instanceof GoogleJsonResponseException jsonEx) {
-            return jsonEx.getStatusCode();
+        Throwable cursor = ex;
+        while (cursor != null) {
+            if (cursor instanceof HttpResponseException httpEx) {
+                return httpEx.getStatusCode();
+            }
+            cursor = cursor.getCause();
         }
         return -1;
+    }
+
+    private static String formatCauseChain(Throwable ex) {
+        StringBuilder sb = new StringBuilder();
+        Throwable cursor = ex;
+        int depth = 0;
+        while (cursor != null && depth < 6) {
+            if (depth > 0) {
+                sb.append(" -> ");
+            }
+            sb.append(cursor.getClass().getSimpleName());
+            String msg = sanitizeText(cursor.getMessage());
+            if (!msg.isEmpty()) {
+                sb.append(": ").append(msg);
+            }
+            if (cursor instanceof HttpResponseException httpEx) {
+                sb.append(" [httpStatus=").append(httpEx.getStatusCode());
+                String content = sanitizeText(httpEx.getContent());
+                if (!content.isEmpty()) {
+                    sb.append(", body=").append(content);
+                }
+                sb.append("]");
+            }
+            cursor = cursor.getCause();
+            depth++;
+        }
+        return sb.toString();
     }
 
     private static String safeMessage(Throwable ex) {
         if (ex == null || ex.getMessage() == null) {
             return "unknown";
         }
-        String msg = ex.getMessage().replaceAll("[\\r\\n]+", " ").trim();
-        return msg.length() > 240 ? msg.substring(0, 240) : msg;
+        String msg = sanitizeText(ex.getMessage());
+        return msg.isEmpty() ? "unknown" : msg;
+    }
+
+    private static String sanitizeText(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        String singleLine = raw.replaceAll("[\\r\\n]+", " ").trim();
+        singleLine = singleLine.replaceAll("(?i)(access_token|refresh_token|client_secret|code)=[^&\\s]+", "$1=[REDACTED]");
+        singleLine = singleLine.replaceAll("(?i)\"(access_token|refresh_token|client_secret)\"\\s*:\\s*\"[^\"]+\"", "\"$1\":\"[REDACTED]\"");
+        return singleLine.length() > 240 ? singleLine.substring(0, 240) : singleLine;
     }
 
     private static boolean isConfigured(String value) {

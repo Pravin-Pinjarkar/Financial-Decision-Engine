@@ -21,18 +21,23 @@ import java.util.List;
 public class FinviewApplication {
 
     static {
-        if (System.getProperty("java.net.preferIPv6Addresses") == null) {
-            System.setProperty("java.net.preferIPv6Addresses", "true");
-        }
+        configureNetworkPreferences();
         loadDotEnv();
     }
 
     public static void main(String[] args) {
-        if (System.getProperty("java.net.preferIPv6Addresses") == null) {
-            System.setProperty("java.net.preferIPv6Addresses", "true");
-        }
+        configureNetworkPreferences();
         loadDotEnv();
         SpringApplication.run(FinviewApplication.class, args);
+    }
+
+    private static void configureNetworkPreferences() {
+        if (System.getProperty("java.net.preferIPv4Stack") == null) {
+            System.setProperty("java.net.preferIPv4Stack", "true");
+        }
+        if (System.getProperty("java.net.preferIPv6Addresses") == null) {
+            System.setProperty("java.net.preferIPv6Addresses", "false");
+        }
     }
 
     private static void loadDotEnv() {
