@@ -212,12 +212,26 @@ class FinviewForgotPasswordTest {
                                 "sender@fview.website");
 
                 assertTrue(realEmailService.sendPasswordResetOtpEmail("customer@fview.website", "654321"));
+                assertTrue(realEmailService.sendOtpEmail("customer@fview.website", "789012"));
                 ArgumentCaptor<Message> captor = ArgumentCaptor.forClass(Message.class);
-                verify(mockMessages, times(1)).send(eq("me"), captor.capture());
-                String decodedMime = new String(Base64.getUrlDecoder().decode(captor.getValue().getRaw()),
+                verify(mockMessages, times(2)).send(eq("me"), captor.capture());
+
+                String resetMime = new String(Base64.getUrlDecoder().decode(captor.getAllValues().get(0).getRaw()),
                                 StandardCharsets.UTF_8);
-                assertTrue(decodedMime.contains("customer@fview.website"));
-                assertTrue(decodedMime.contains("654321"));
+                assertTrue(resetMime.contains("customer@fview.website"));
+                assertTrue(resetMime.contains("FINVIEW | Your Password Reset Verification Code"));
+                assertTrue(resetMime.contains("Reset Your Password"));
+                assertTrue(resetMime.contains("654321"));
+                assertTrue(resetMime.contains("This code expires in 5 minutes."));
+                assertTrue(resetMime.contains("FINVIEW Security Team"));
+                assertTrue(resetMime.contains("multipart/alternative"));
+
+                String signInMime = new String(Base64.getUrlDecoder().decode(captor.getAllValues().get(1).getRaw()),
+                                StandardCharsets.UTF_8);
+                assertTrue(signInMime.contains("FINVIEW | Your Sign-In Verification Code"));
+                assertTrue(signInMime.contains("Verify Your Sign-In"));
+                assertTrue(signInMime.contains("789012"));
+                assertTrue(signInMime.contains("FINVIEW Security Team"));
 
                 // Timeout -> GMAIL_API_TIMEOUT
                 doThrow(new SocketTimeoutException("Read timed out")).when(mockSend).execute();

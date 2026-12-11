@@ -15,12 +15,15 @@ import jakarta.annotation.PostConstruct;
 import jakarta.mail.MessagingException;
 import jakarta.mail.Session;
 import jakarta.mail.internet.InternetAddress;
+import jakarta.mail.internet.MimeBodyPart;
 import jakarta.mail.internet.MimeMessage;
+import jakarta.mail.internet.MimeMultipart;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.web.util.HtmlUtils;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -114,18 +117,32 @@ public class FinviewEmailService {
     }
 
     public boolean sendOtpEmail(String toEmail, String otpCode) {
-        String subject = "FINVIEW Security — Your Sign-In Verification Code";
-        String htmlBody = buildSignInOtpHtml(otpCode);
-        return sendViaGmailApi(toEmail, subject, htmlBody, "SIGN_IN_OTP");
+        String subject = "FINVIEW | Your Sign-In Verification Code";
+        String heading = "Verify Your Sign-In";
+        String leadText = "We received a request to sign in to your FINVIEW account.\n\n"
+                + "Enter the verification code below to securely complete your sign-in.";
+        String securityNotice = "If you did not attempt to sign in, please ignore this email or contact FINVIEW support.";
+        String plainBody = buildOtpEmailPlainText(heading, leadText, otpCode, securityNotice);
+        String htmlBody = buildOtpEmailHtml("SIGN-IN VERIFICATION", heading,
+                "We received a request to sign in to your FINVIEW account.<br><br>Enter the verification code below to securely complete your sign-in.",
+                otpCode, securityNotice);
+        return sendViaGmailApi(toEmail, subject, plainBody, htmlBody, "SIGN_IN_OTP");
     }
 
     public boolean sendPasswordResetOtpEmail(String toEmail, String otpCode) {
-        String subject = "FINVIEW Security — Password Reset Verification Code";
-        String htmlBody = buildPasswordResetOtpHtml(otpCode);
-        return sendViaGmailApi(toEmail, subject, htmlBody, "PASSWORD_RESET_OTP");
+        String subject = "FINVIEW | Your Password Reset Verification Code";
+        String heading = "Reset Your Password";
+        String leadText = "We received a request to reset the password for your FINVIEW account.\n\n"
+                + "Use the verification code below to securely reset your password.";
+        String securityNotice = "If you did not request a password reset, you can safely ignore this email. Your password will remain unchanged.";
+        String plainBody = buildOtpEmailPlainText(heading, leadText, otpCode, securityNotice);
+        String htmlBody = buildOtpEmailHtml("PASSWORD RESET", heading,
+                "We received a request to reset the password for your FINVIEW account.<br><br>Use the verification code below to securely reset your password.",
+                otpCode, securityNotice);
+        return sendViaGmailApi(toEmail, subject, plainBody, htmlBody, "PASSWORD_RESET_OTP");
     }
 
-    private boolean sendViaGmailApi(String toEmail, String subject, String htmlBody, String emailType) {
+    private boolean sendViaGmailApi(String toEmail, String subject, String plainBody, String htmlBody, String emailType) {
         String correlationId = corrId();
         String maskedRecipient = maskEmail(toEmail);
         long startNanos = System.nanoTime();
@@ -155,7 +172,7 @@ public class FinviewEmailService {
                     gmailClientSecret.trim(),
                     gmailRefreshToken.trim());
 
-            MimeMessage mimeMessage = buildMimeMessage(emailUser.trim(), toEmail.trim(), subject, htmlBody);
+            MimeMessage mimeMessage = buildMimeMessage(emailUser.trim(), toEmail.trim(), subject, plainBody, htmlBody);
             Message gmailMessage = encodeMimeMessage(mimeMessage);
 
             Message sent = gmail.users().messages().send("me", gmailMessage).execute();
@@ -221,14 +238,28 @@ public class FinviewEmailService {
                 .build();
     }
 
-    private static MimeMessage buildMimeMessage(String fromEmail, String toEmail, String subject, String htmlBody)
-            throws MessagingException {
+    private static MimeMessage buildMimeMessage(
+            String fromEmail,
+            String toEmail,
+            String subject,
+            String plainBody,
+            String htmlBody) throws MessagingException {
         Session session = Session.getInstance(new Properties(), null);
         MimeMessage email = new MimeMessage(session);
         email.setFrom(new InternetAddress(fromEmail));
         email.addRecipient(jakarta.mail.Message.RecipientType.TO, new InternetAddress(toEmail));
         email.setSubject(subject, StandardCharsets.UTF_8.name());
-        email.setContent(htmlBody, "text/html; charset=UTF-8");
+
+        MimeBodyPart textPart = new MimeBodyPart();
+        textPart.setText(plainBody, StandardCharsets.UTF_8.name());
+
+        MimeBodyPart htmlPart = new MimeBodyPart();
+        htmlPart.setContent(htmlBody, "text/html; charset=UTF-8");
+
+        MimeMultipart multipart = new MimeMultipart("alternative");
+        multipart.addBodyPart(textPart);
+        multipart.addBodyPart(htmlPart);
+        email.setContent(multipart);
         return email;
     }
 
@@ -394,37 +425,110 @@ public class FinviewEmailService {
         return trimmed.charAt(0) + "***" + trimmed.substring(at);
     }
 
-    private static String buildSignInOtpHtml(String otpCode) {
+    private static String buildOtpEmailPlainText(
+            String heading,
+            String bodyText,
+            String otpCode,
+            String securityNotice) {
+        String safeOtp = otpCode != null ? otpCode.trim() : "";
         return """
-                <div style="font-family: Arial, sans-serif; max-width: 520px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 10px; background: #ffffff;">
-                  <h2 style="color: #0f172a; margin-top: 0;">FINVIEW Sign-In Verification</h2>
-                  <p style="color: #334155; font-size: 14px; line-height: 1.6;">
-                    Use the one-time verification code below to complete your sign-in. This code expires in <strong>5 minutes</strong>.
-                  </p>
-                  <div style="margin: 24px 0; padding: 16px; background: #f8fafc; border-radius: 8px; text-align: center; letter-spacing: 6px; font-size: 28px; font-weight: bold; color: #0f172a;">
-                    %s
-                  </div>
-                  <p style="color: #64748b; font-size: 12px; margin-bottom: 0;">
-                    If you did not request this verification code, please ignore this email or contact your administrator.
-                  </p>
-                </div>
-                """.formatted(otpCode);
+                FINVIEW — %s
+
+                Hello,
+
+                %s
+
+                Verification Code: %s
+
+                This code expires in 5 minutes.
+
+                %s
+
+                --
+                FINVIEW Security Team
+                This is an automated message. Please do not reply.
+                """.formatted(heading, bodyText, safeOtp, securityNotice);
     }
 
-    private static String buildPasswordResetOtpHtml(String otpCode) {
+    private static String buildOtpEmailHtml(
+            String badgeLabel,
+            String heading,
+            String bodyHtml,
+            String otpCode,
+            String securityNotice) {
+        String safeBadge = HtmlUtils.htmlEscape(badgeLabel);
+        String safeHeading = HtmlUtils.htmlEscape(heading);
+        String safeOtp = HtmlUtils.htmlEscape(otpCode != null ? otpCode.trim() : "");
+        String safeNotice = HtmlUtils.htmlEscape(securityNotice);
+
         return """
-                <div style="font-family: Arial, sans-serif; max-width: 520px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 10px; background: #ffffff;">
-                  <h2 style="color: #0f172a; margin-top: 0;">FINVIEW Password Reset</h2>
-                  <p style="color: #334155; font-size: 14px; line-height: 1.6;">
-                    Use the 6-digit verification code below to reset your FINVIEW account password. This code expires in <strong>5 minutes</strong>.
-                  </p>
-                  <div style="margin: 24px 0; padding: 16px; background: #f8fafc; border-radius: 8px; text-align: center; letter-spacing: 6px; font-size: 28px; font-weight: bold; color: #0f172a;">
-                    %s
-                  </div>
-                  <p style="color: #64748b; font-size: 12px; margin-bottom: 0;">
-                    If you did not request a password reset, you can safely ignore this email. Your password will remain unchanged.
-                  </p>
-                </div>
-                """.formatted(otpCode);
+                <!DOCTYPE html>
+                <html lang="en">
+                <head>
+                  <meta charset="UTF-8">
+                  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+                  <title>%s</title>
+                </head>
+                <body style="margin:0;padding:0;background-color:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0f172a;">
+                  <table role="presentation" width="100%%" cellspacing="0" cellpadding="0" border="0" style="background-color:#f1f5f9;padding:32px 16px;">
+                    <tr>
+                      <td align="center">
+                        <table role="presentation" width="100%%" cellspacing="0" cellpadding="0" border="0" style="max-width:560px;background-color:#ffffff;border-radius:14px;overflow:hidden;border:1px solid #e2e8f0;box-shadow:0 8px 24px rgba(15,23,42,0.08);">
+                          <tr>
+                            <td style="background-color:#0f172a;background-image:linear-gradient(135deg,#0f172a 0%%,#1e3a8a 100%%);padding:28px 32px;text-align:left;">
+                              <table role="presentation" width="100%%" cellspacing="0" cellpadding="0" border="0">
+                                <tr>
+                                  <td>
+                                    <span style="display:inline-block;font-size:20px;font-weight:800;letter-spacing:2px;color:#ffffff;">FINVIEW</span>
+                                    <span style="display:block;font-size:11px;letter-spacing:1.4px;color:#93c5fd;margin-top:4px;text-transform:uppercase;">Financial Decision Intelligence</span>
+                                  </td>
+                                  <td align="right" valign="middle">
+                                    <span style="display:inline-block;padding:6px 12px;border-radius:999px;background-color:rgba(255,255,255,0.12);border:1px solid rgba(147,197,253,0.35);color:#e0f2fe;font-size:11px;font-weight:700;letter-spacing:0.8px;">&#128737; %s</span>
+                                  </td>
+                                </tr>
+                              </table>
+                            </td>
+                          </tr>
+                          <tr>
+                            <td style="padding:32px 32px 24px 32px;">
+                              <h1 style="margin:0 0 16px 0;font-size:22px;line-height:1.3;font-weight:700;color:#0f172a;">%s</h1>
+                              <p style="margin:0 0 12px 0;font-size:15px;line-height:1.6;color:#334155;">Hello,</p>
+                              <p style="margin:0 0 24px 0;font-size:15px;line-height:1.6;color:#334155;">%s</p>
+                              <table role="presentation" width="100%%" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 20px 0;">
+                                <tr>
+                                  <td align="center" style="background-color:#f8fafc;border:1.5px solid #bfdbfe;border-radius:12px;padding:22px 16px;">
+                                    <div style="font-size:11px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;color:#1d4ed8;margin-bottom:8px;">One-Time Verification Code</div>
+                                    <div style="font-family:'Courier New',Courier,monospace;font-size:34px;font-weight:800;letter-spacing:8px;color:#0f172a;line-height:1.2;">
+                                      >%s<
+                                    </div>
+                                  </td>
+                                </tr>
+                              </table>
+                              <table role="presentation" width="100%%" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 22px 0;">
+                                <tr>
+                                  <td align="center" style="background-color:#eff6ff;border-left:4px solid #2563eb;border-radius:6px;padding:10px 14px;font-size:13px;font-weight:600;color:#1e40af;">
+                                    &#9201; This code expires in <strong>5 minutes</strong>.
+                                  </td>
+                                </tr>
+                              </table>
+                              <p style="margin:0;font-size:13px;line-height:1.6;color:#475569;background-color:#f8fafc;border-radius:8px;padding:12px 14px;border:1px solid #e2e8f0;">
+                                &#128274; %s
+                              </p>
+                            </td>
+                          </tr>
+                          <tr>
+                            <td style="padding:20px 32px;background-color:#f8fafc;border-top:1px solid #e2e8f0;text-align:center;">
+                              <p style="margin:0 0 4px 0;font-size:13px;font-weight:700;color:#0f172a;">FINVIEW Security Team</p>
+                              <p style="margin:0;font-size:12px;color:#64748b;">This is an automated message. Please do not reply.</p>
+                            </td>
+                          </tr>
+                        </table>
+                      </td>
+                    </tr>
+                  </table>
+                </body>
+                </html>
+                """.formatted(safeHeading, safeBadge, safeHeading, bodyHtml, safeOtp, safeNotice)
+                .replace(">%s<".formatted(safeOtp), safeOtp);
     }
 }
