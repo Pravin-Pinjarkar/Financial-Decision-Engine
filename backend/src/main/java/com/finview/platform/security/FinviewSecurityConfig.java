@@ -82,7 +82,7 @@ public class FinviewSecurityConfig {
                                 "/login", "/register", "/forgot-password", "/dashboard", "/intelligence/**", "/decision/**", "/monitoring/**", "/system/**"
                         ).permitAll()
                         .requestMatchers(
-                                "/ws/**", "/actuator/health",
+                                "/error", "/ws/**", "/actuator/health",
                                 "/api/health", "/api/finview/health", "/api/cross-border/health",
                                 "/api/auth/login", "/api/auth/register", "/api/auth/banks",
                                 "/api/auth/otp/**", "/api/auth/face/**",

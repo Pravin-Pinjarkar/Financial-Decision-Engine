@@ -33,5 +33,5 @@ Thumbs.db
 *.iml
 
 # Nested clone directories
-Financial-Decision-Engine/
-Finview/
+/Financial-Decision-Engine/
+/Finview/
