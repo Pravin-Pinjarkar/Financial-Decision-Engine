@@ -40,6 +40,7 @@ public class FinviewJwtAuthenticationFilter extends OncePerRequestFilter {
                 || path.equals("/api/auth/verify-reset-otp")
                 || path.equals("/api/auth/reset-password")
                 || path.startsWith("/api/auth/password-reset/")
+                || path.startsWith("/api/oauth2/gmail/")
                 || path.startsWith("/api/auth/otp/")
                 || path.startsWith("/api/auth/face/");
         if (skip && (path.equals("/api/auth/forgot-password")

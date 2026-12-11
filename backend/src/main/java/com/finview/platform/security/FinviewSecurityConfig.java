@@ -88,6 +88,7 @@ public class FinviewSecurityConfig {
                                 "/api/auth/otp/**", "/api/auth/face/**",
                                 "/api/auth/forgot-password", "/api/auth/verify-reset-otp", "/api/auth/reset-password",
                                 "/api/auth/password-reset/**",
+                                "/api/oauth2/gmail/authorize", "/api/oauth2/gmail/callback",
                                 "/api/digital-twin/auth/**"
                         ).permitAll()
 
