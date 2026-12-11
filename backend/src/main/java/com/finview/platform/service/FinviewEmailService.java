@@ -456,7 +456,7 @@ public class FinviewEmailService {
             String bodyHtml,
             String otpCode,
             String securityNotice) {
-        String safeBadge = HtmlUtils.htmlEscape(badgeLabel);
+        String safeCategory = HtmlUtils.htmlEscape(badgeLabel);
         String safeHeading = HtmlUtils.htmlEscape(heading);
         String safeOtp = HtmlUtils.htmlEscape(otpCode != null ? otpCode.trim() : "");
         String safeNotice = HtmlUtils.htmlEscape(securityNotice);
@@ -469,57 +469,49 @@ public class FinviewEmailService {
                   <meta name="viewport" content="width=device-width, initial-scale=1.0">
                   <title>%s</title>
                 </head>
-                <body style="margin:0;padding:0;background-color:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0f172a;">
-                  <table role="presentation" width="100%%" cellspacing="0" cellpadding="0" border="0" style="background-color:#f1f5f9;padding:32px 16px;">
+                <body style="margin:0;padding:0;background-color:#F5F7FA;font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0F172A;">
+                  <table role="presentation" width="100%%" cellspacing="0" cellpadding="0" border="0" style="background-color:#F5F7FA;padding:36px 16px;">
                     <tr>
                       <td align="center">
-                        <table role="presentation" width="100%%" cellspacing="0" cellpadding="0" border="0" style="max-width:560px;background-color:#ffffff;border-radius:14px;overflow:hidden;border:1px solid #e2e8f0;box-shadow:0 8px 24px rgba(15,23,42,0.08);">
+                        <table role="presentation" width="100%%" cellspacing="0" cellpadding="0" border="0" style="max-width:540px;background-color:#FFFFFF;border-radius:8px;overflow:hidden;border:1px solid #E2E8F0;">
                           <tr>
-                            <td style="background-color:#0f172a;background-image:linear-gradient(135deg,#0f172a 0%%,#1e3a8a 100%%);padding:28px 32px;text-align:left;">
-                              <table role="presentation" width="100%%" cellspacing="0" cellpadding="0" border="0">
-                                <tr>
-                                  <td>
-                                    <span style="display:inline-block;font-size:20px;font-weight:800;letter-spacing:2px;color:#ffffff;">FINVIEW</span>
-                                    <span style="display:block;font-size:11px;letter-spacing:1.4px;color:#93c5fd;margin-top:4px;text-transform:uppercase;">Financial Decision Intelligence</span>
-                                  </td>
-                                  <td align="right" valign="middle">
-                                    <span style="display:inline-block;padding:6px 12px;border-radius:999px;background-color:rgba(255,255,255,0.12);border:1px solid rgba(147,197,253,0.35);color:#e0f2fe;font-size:11px;font-weight:700;letter-spacing:0.8px;">&#128737; %s</span>
-                                  </td>
-                                </tr>
-                              </table>
+                            <td style="background-color:#0F172A;border-bottom:2px solid #B45309;padding:24px 32px;text-align:left;">
+                              <div style="font-size:17px;font-weight:700;letter-spacing:0.16em;color:#FFFFFF;line-height:1.2;">FINVIEW</div>
+                              <div style="font-size:11px;font-weight:500;letter-spacing:0.06em;color:#CBD5E1;margin-top:4px;">Financial Decision Intelligence Platform</div>
                             </td>
                           </tr>
                           <tr>
-                            <td style="padding:32px 32px 24px 32px;">
-                              <h1 style="margin:0 0 16px 0;font-size:22px;line-height:1.3;font-weight:700;color:#0f172a;">%s</h1>
-                              <p style="margin:0 0 12px 0;font-size:15px;line-height:1.6;color:#334155;">Hello,</p>
-                              <p style="margin:0 0 24px 0;font-size:15px;line-height:1.6;color:#334155;">%s</p>
-                              <table role="presentation" width="100%%" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 20px 0;">
+                            <td style="padding:32px 32px 28px 32px;">
+                              <div style="font-size:11px;font-weight:600;letter-spacing:0.12em;text-transform:uppercase;color:#B45309;margin-bottom:8px;">%s</div>
+                              <h1 style="margin:0 0 18px 0;font-size:22px;line-height:1.3;font-weight:700;color:#0F172A;">%s</h1>
+                              <p style="margin:0 0 12px 0;font-size:14px;line-height:1.65;color:#334155;">Hello,</p>
+                              <p style="margin:0 0 24px 0;font-size:14px;line-height:1.65;color:#334155;">%s</p>
+                              <table role="presentation" width="100%%" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 16px 0;">
                                 <tr>
-                                  <td align="center" style="background-color:#f8fafc;border:1.5px solid #bfdbfe;border-radius:12px;padding:22px 16px;">
-                                    <div style="font-size:11px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;color:#1d4ed8;margin-bottom:8px;">One-Time Verification Code</div>
-                                    <div style="font-family:'Courier New',Courier,monospace;font-size:34px;font-weight:800;letter-spacing:8px;color:#0f172a;line-height:1.2;">
+                                  <td align="center" style="background-color:#F1F5F9;border:1px solid #E2E8F0;border-left:3px solid #B45309;border-radius:6px;padding:20px 16px;">
+                                    <div style="font-size:11px;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;color:#64748B;margin-bottom:8px;">Verification Code</div>
+                                    <div style="font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,monospace;font-size:30px;font-weight:600;letter-spacing:0.32em;color:#0F172A;line-height:1.2;">
                                       >%s<
                                     </div>
                                   </td>
                                 </tr>
                               </table>
-                              <table role="presentation" width="100%%" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 22px 0;">
+                              <p style="margin:0 0 24px 0;font-size:13px;font-weight:600;color:#9A4D1A;background-color:#FEF3C7;border-radius:6px;padding:10px 14px;text-align:center;">
+                                This code expires in 5 minutes.
+                              </p>
+                              <table role="presentation" width="100%%" cellspacing="0" cellpadding="0" border="0">
                                 <tr>
-                                  <td align="center" style="background-color:#eff6ff;border-left:4px solid #2563eb;border-radius:6px;padding:10px 14px;font-size:13px;font-weight:600;color:#1e40af;">
-                                    &#9201; This code expires in <strong>5 minutes</strong>.
+                                  <td style="border-top:1px solid #E2E8F0;padding-top:18px;font-size:13px;line-height:1.6;color:#64748B;">
+                                    %s
                                   </td>
                                 </tr>
                               </table>
-                              <p style="margin:0;font-size:13px;line-height:1.6;color:#475569;background-color:#f8fafc;border-radius:8px;padding:12px 14px;border:1px solid #e2e8f0;">
-                                &#128274; %s
-                              </p>
                             </td>
                           </tr>
                           <tr>
-                            <td style="padding:20px 32px;background-color:#f8fafc;border-top:1px solid #e2e8f0;text-align:center;">
-                              <p style="margin:0 0 4px 0;font-size:13px;font-weight:700;color:#0f172a;">FINVIEW Security Team</p>
-                              <p style="margin:0;font-size:12px;color:#64748b;">This is an automated message. Please do not reply.</p>
+                            <td style="padding:18px 32px;background-color:#F8FAFC;border-top:1px solid #E2E8F0;text-align:left;">
+                              <div style="font-size:12px;font-weight:600;color:#0F172A;margin-bottom:2px;">FINVIEW Security Team</div>
+                              <div style="font-size:11px;color:#64748B;">This is an automated message. Please do not reply.</div>
                             </td>
                           </tr>
                         </table>
@@ -528,7 +520,7 @@ public class FinviewEmailService {
                   </table>
                 </body>
                 </html>
-                """.formatted(safeHeading, safeBadge, safeHeading, bodyHtml, safeOtp, safeNotice)
+                """.formatted(safeHeading, safeCategory, safeHeading, bodyHtml, safeOtp, safeNotice)
                 .replace(">%s<".formatted(safeOtp), safeOtp);
     }
 }

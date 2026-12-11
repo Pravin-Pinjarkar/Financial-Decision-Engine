@@ -225,6 +225,10 @@ class FinviewForgotPasswordTest {
                 assertTrue(resetMime.contains("This code expires in 5 minutes."));
                 assertTrue(resetMime.contains("FINVIEW Security Team"));
                 assertTrue(resetMime.contains("multipart/alternative"));
+                assertTrue(resetMime.contains("#0F172A"));
+                assertTrue(resetMime.contains("#B45309"));
+                assertFalse(resetMime.contains("#1e3a8a"));
+                assertFalse(resetMime.contains("#2563eb"));
 
                 String signInMime = new String(Base64.getUrlDecoder().decode(captor.getAllValues().get(1).getRaw()),
                                 StandardCharsets.UTF_8);
