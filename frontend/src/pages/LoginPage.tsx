@@ -26,6 +26,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
+import { FinviewBrandLogo } from '@/components/FinviewBrandLogo';
 import { usePageMeta } from '@/lib/usePageMeta';
 import { finviewApi } from '@/services/finviewApi';
 import { FINVIEW_ROLES, type BankRecord, type FinviewRoleKey } from '@/types/finview';
@@ -656,19 +657,11 @@ export default function LoginPage({ initialMode = 'login' }: { initialMode?: 'lo
       >
         {/* Top Brand Identity + Home Navigation */}
         <div className="relative z-10 flex items-center justify-between gap-4">
-          <Link to="/" className="flex items-center gap-3.5 group">
-            <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#C27849] to-[#9A4D1A] flex items-center justify-center shadow-lg ring-1 ring-amber-200/25 shrink-0 group-hover:scale-105 transition-transform">
-              <Landmark className="w-5 h-5 text-white" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-xl font-bold tracking-tight text-white">FINVIEW</h1>
-                <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-[#B45309]/30 text-[#FDE68A] border border-[#D99B66]/40 tracking-wider">
-                  BANKING
-                </span>
-              </div>
-              <p className="text-xs text-slate-300">Financial Decision Engine</p>
-            </div>
+          <Link to="/" className="flex items-center gap-3 group">
+            <FinviewBrandLogo imgClassName="h-10 xl:h-11 w-auto" />
+            <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-[#B45309]/30 text-[#FDE68A] border border-[#D99B66]/40 tracking-wider">
+              BANKING
+            </span>
           </Link>
           <Link
             to="/"
@@ -712,6 +705,18 @@ export default function LoginPage({ initialMode = 'login' }: { initialMode?: 'lo
 
       {/* ════════════ RIGHT AUTHENTICATION WORKSPACE ════════════ */}
       <main className="lg:col-span-6 xl:col-span-5 bg-[#F7F5F2] flex flex-col justify-center h-full lg:overflow-y-auto px-6 py-8 sm:px-10">
+        <div className="lg:hidden max-w-xl w-full mx-auto mb-4 flex items-center justify-between gap-3">
+          <Link to="/" className="inline-flex items-center">
+            <FinviewBrandLogo imgClassName="h-9 w-auto" />
+          </Link>
+          <Link
+            to="/"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:text-slate-900 transition"
+          >
+            <Home className="w-3.5 h-3.5 text-[#B87333]" />
+            <span>Home</span>
+          </Link>
+        </div>
         <div className="max-w-xl w-full mx-auto bg-white border border-slate-200/90 rounded-2xl shadow-xl shadow-slate-900/5 p-7 sm:p-10">
           <div>
             {/* Header: Title + Mode Switcher */}
