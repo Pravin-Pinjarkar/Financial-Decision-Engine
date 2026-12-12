@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { FinviewBrandLogo } from '@/components/FinviewBrandLogo';
 import {
   ArrowLeftRight,
   ArrowRight,
@@ -149,8 +148,14 @@ export default function LandingPage() {
       {/* ════════════ STICKY TRANSLUCENT HEADER ════════════ */}
       <header className="sticky top-0 z-50 border-b border-slate-800/80 bg-[#101827]/85 backdrop-blur-md">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
-          <Link to="/" className="flex items-center shrink-0">
-            <FinviewBrandLogo imgClassName="h-9 sm:h-10 w-auto" />
+          <Link to="/" className="flex items-center gap-3 shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#D69A65] to-[#B87333] flex items-center justify-center shadow-md ring-1 ring-amber-200/20">
+              <Landmark className="w-5 h-5 text-white" />
+            </div>
+            <div>
+              <div className="text-base font-bold tracking-tight text-white leading-none">FINVIEW</div>
+              <div className="text-[11px] text-[#A7B0BE] mt-0.5">Financial Decision Engine</div>
+            </div>
           </Link>
 
           {/* Desktop Navigation */}
@@ -466,11 +471,15 @@ export default function LandingPage() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 pb-10 border-b border-slate-800/90">
             <div>
-              <div className="mb-3">
-                <FinviewBrandLogo imgClassName="h-10 sm:h-11 w-auto" />
+              <div className="flex items-center gap-2.5 mb-3">
+                <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-[#D69A65] to-[#B87333] flex items-center justify-center">
+                  <Landmark className="w-4 h-4 text-white" />
+                </div>
+                <span className="text-base font-bold text-white tracking-tight">FINVIEW</span>
               </div>
+              <p className="text-xs font-semibold text-[#D69A65] mb-2">Financial Decision Engine</p>
               <p className="text-xs leading-relaxed text-[#A7B0BE]">
-                Unified institutional platform for linear liquidity optimization, intent-based payment security, customer financial digital twins, and cross-border payment management.
+                Unified institutional platform for liquidity optimization, intent security, digital twin simulation, and cross-border payment routing.
               </p>
             </div>
 

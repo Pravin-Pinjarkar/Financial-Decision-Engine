@@ -16,7 +16,6 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { finviewApi } from '@/services/finviewApi';
-import { FinviewBrandLogo } from '@/components/FinviewBrandLogo';
 import { usePageMeta } from '@/lib/usePageMeta';
 
 type RecoveryStep = 'email' | 'otp' | 'reset' | 'done';
@@ -205,11 +204,16 @@ export default function ForgotPasswordPage() {
       {/* Top Bar */}
       <header className="bg-[#101827] text-white border-b border-white/10">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-          <Link to="/" className="flex items-center gap-2.5 group">
-            <FinviewBrandLogo imgClassName="h-9 sm:h-10 w-auto" />
-            <span className="hidden sm:inline-block text-[10px] font-semibold px-2 py-0.5 rounded bg-[#B45309]/30 text-[#FDE68A] border border-[#D99B66]/40">
-              RECOVERY
-            </span>
+          <Link to="/" className="flex items-center gap-3 group">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#C27849] to-[#9A4D1A] flex items-center justify-center shadow ring-1 ring-amber-200/25 group-hover:scale-105 transition-transform">
+              <Landmark className="w-4 h-4 text-white" />
+            </div>
+            <div>
+              <span className="text-base font-bold tracking-tight">FINVIEW</span>
+              <span className="ml-2 text-[10px] font-semibold px-2 py-0.5 rounded bg-[#B45309]/30 text-[#FDE68A] border border-[#D99B66]/40">
+                RECOVERY
+              </span>
+            </div>
           </Link>
 
           <nav className="flex items-center gap-2 sm:gap-3">
