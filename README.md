@@ -1,239 +1,136 @@
-# Finview
-Financial Digital Intelligence Platform
+FINVIEW — Financial Decision Intelligence Platform
+Official Website: https://www.fview.website
 
-# FINVIEW — Financial Decision Intelligence Platform
-### Master Technical Documentation, System Architecture, & Verification Report
+FINVIEW is an institutional financial decision intelligence platform that brings together four financial technology capabilities in one unified application: liquidity optimization, intent-based payment security, customer financial digital twins, and cross-border payment management.
+Deployment: FINVIEW is available through its deployed website. This README describes the platform at a public, high level and intentionally excludes private infrastructure details, credentials, internal service addresses, and sensitive implementation information.
 
----
-
-## 1. Project Overview
-
-**FINVIEW** is an institutional financial intelligence and decision execution platform that unifies four previously disparate enterprise fintech engines into a single multi-tenant institutional portal.
-
-Served by a unified Spring Boot 3.5.5 server (`:8080`) backed by MongoDB Atlas persistence and an integrated React 19 + Vite frontend SPA, FINVIEW provides real-time fraud intervention, institutional liquidity optimization, customer financial digital twins with loan restructuring simulations, and greedy correspondent corridor cross-border routing.
-
----
-
-## 2. Problem Statement
-
-Financial institutions routinely operate fragmented legacy systems:
-1. **Siloed Liquidity & Treasury**: Branch liquidity, cash reserves, and regulatory buffers are evaluated independently of real-time transactional risks.
-2. **Authorized Push Payment (APP) Fraud Manipulation**: Traditional anti-fraud systems flag velocity or destination risk but fail to recognize social engineering manipulation or enforce real-time psychological interventions.
-3. **Impersonal Debt Recovery**: Stressed retail loan customers face rigid collections, causing defaults rather than personalized restructuring options.
-4. **Sub-Optimal Cross-Border Payouts**: Foreign exchange transactions are routed through fixed correspondent networks, incurring inflated FX markups and hidden fees.
-5. **Lack of Institutional Boundary Isolation**: Multi-bank groups require strict tenant isolation with explainable human-in-the-loop (HITL) approval workflows.
-
----
-
-## 3. Project Objectives
-
-- **Unified Intelligence**: Aggregate cross-functional signals (Liquidity, Fraud, Loan Twins, FX Settlement) under a single institutional portal.
-- **Strict Multi-Tenant Bank Isolation**: Ensure complete isolation between institutions (`BANK-A`, `BANK-B`, etc.) via signed 256-bit JWTs and institutional bank context assertions.
-- **Explainable Human-In-The-Loop (HITL) Approvals**: Implement mandatory audit-logged decision workflows (`APPROVE`, `REJECT`, `MODIFY`) for high-impact recommendations.
-- **Linear Programming & Optimization Integration**: Provide mathematical linear programming optimization with dynamic bounds and constraint satisfaction.
-- **Real-Time Contextual Interventions**: Mitigate APP scam victim manipulation via dynamic cooling periods and friction dialogues.
-
----
-
-## 4. Key Features
-
-### 4.1 Liquidity Optimization (`com.liquidex`)
-- Branch cash reserve monitoring across institutional branch networks (`Mumbai`, `Delhi`, `Pune`, `Bengaluru`, `Chennai`).
-- Regulatory liquidity constraint enforcement (e.g., minimum reserves, inter-branch transfer buffers).
-- Educational Simplex demo model solver with step-by-step tableau inspection.
-- Microservice integration with the HiGHS Linear Programming optimization service (`:8000`).
-
-### 4.2 Intent Security (`com.intentsecurity`)
-- Real-time APP fraud assessment fusing behavioural telemetry, context signals, and XGBoost machine learning inference via native ONNX Runtime.
-- Four-level risk classification (`LOW`, `MEDIUM`, `HIGH`, `CRITICAL`).
-- Contextual intervention dialogue triggers (cooling-off periods, cognitive friction questionnaires, dual-approval hold).
-
-### 4.3 Financial Digital Twin (`com.fdi.banking`)
-- Dynamic financial twin profiles modeling customer income streams, fixed outlays, and discretionary cash flows.
-- Interactive debt negotiation engine enabling structured repayment proposals between borrowers and credit managers.
-- Loan stress simulations evaluating interest rate hikes, tenure extensions, and principal haircuts.
-
-### 4.4 Cross-Border Payment Optimization (`bank_decision_engine_backend`)
-- Greedy correspondent corridor pathfinding minimizing multi-hop routing fees and FX spreads.
-- Pre-flight corridor risk assessments checking capital restrictions and sanctions.
-- Dual-mode settlement execution: Internal Sandbox Mock Simulator and Wise Sandbox Transfer Payouts.
-
----
-
-## 5. System Scope
-
-- **Institutional Users**: Treasury Officers, Fraud Analysts, Credit Managers, Payment & FX Officers, Compliance Auditors, Executive Bank Managers.
-- **Platform Administrators**: Super-administrative governance restricted strictly to system telemetry, user role assignment, and bank registration.
-- **End Customers**: Read-only digital twin access, negotiation requests, and structured loan restructuring chats.
-
----
-
-## 6. Technology Stack
-
-### Backend
-- **Framework**: Spring Boot 3.5.5
-- **Language / Runtime**: Java 17 LTS (Amazon Corretto / Oracle OpenJDK)
-- **Database Access**: Spring Data MongoDB 5.5.1
-- **Security**: Spring Security 6.x with Stateless JWT (`io.jsonwebtoken:jjwt 0.12.6`)
-- **Machine Learning Inference**: Microsoft ONNX Runtime Java (`com.microsoft.onnxruntime 1.17.0`)
-- **Real-time Messaging**: Spring WebSocket with STOMP message broker (`/ws`)
-- **Mail Services**: Spring Boot Starter Mail (Gmail SMTP TLS)
-- **Build System**: Apache Maven Wrapper (`mvnw.cmd`)
-
-### Frontend
-- **Framework**: React 19.1.1
-- **Build Tool / Bundler**: Vite 6.2.0
-- **Styling**: Tailwind CSS v4.2.1 + Radix UI Primitives
-- **Data Visualization**: Recharts 2.15.4, Chart.js 4.4.4, React-ChartJS-2 5.2.0
-- **State Management & Async Fetching**: `@tanstack/react-query` 5.101.1, Native Fetch with `finviewApi`
-- **Type Checking**: TypeScript 5.7.2
-
-### Optimization Microservice
-- **Framework**: Python FastAPI 0.163.2
-- **Server**: Uvicorn 0.54.0
-- **Validation**: Pydantic 2.14.3
-- **Mathematical Solver**: HiGHS LP Solver (`highspy 1.16.0`) with graceful bounded fallback
-
----
-
-## 7. System Architecture
-
+Overview
+Financial institutions often use separate systems to manage treasury liquidity, payment fraud, customer lending, and international payments. FINVIEW brings these capabilities together to support more informed, secure, and efficient financial operations.
+Core Modules
+1. Linear Liquidity Optimization
+- Supports monitoring and analysis of institutional liquidity.
+- Considers cash reserves, liquidity requirements, and operational constraints.
+- Uses mathematical optimization to help evaluate fund allocation decisions.
+- Integrates with the HiGHS linear programming solver.
+2. Intent-Based Payment Security
+- Assesses payment activity using behavioural and contextual signals.
+- Supports risk classification to help identify potentially suspicious payment requests.
+- Provides contextual interventions, such as additional verification and cooling-off workflows.
+- Uses machine-learning-based inference as part of the risk assessment process.
+3. Customer Financial Digital Twins
+- Builds digital representations of customer financial profiles.
+- Models income, recurring expenses, and discretionary cash flow.
+- Supports financial scenario analysis and loan stress simulations.
+- Provides structured loan negotiation and repayment restructuring workflows.
+4. Cross-Border Payment Management
+- Supports international payment initiation and operational review.
+- Provides foreign-exchange conversion information.
+- Compares available payment routes using factors such as cost, settlement time, and route capacity.
+- Supports risk review and sandbox payment simulation.
+- Provides transaction status monitoring.
+System Architecture
+The following high-level diagram illustrates how the main parts of FINVIEW fit together. It intentionally omits private deployment addresses, ports, credentials, and internal infrastructure identifiers.
 ```mermaid
 flowchart TD
-    User([Institutional User / Browser])
-    
-    subgraph Frontend ["React 19 + Vite Frontend SPA (:8080 / :5173)"]
-        UI_Shell[Finview Shell Layout & Header]
-        Auth_Store[JWT Session Storage & Bank Context]
-        Mod_Liq[Liquidity Optimization View]
-        Mod_Intent[Intent Security Fraud View]
-        Mod_FDI[Financial Digital Twin View]
-        Mod_CB[Cross-Border FX View]
-    end
+    User([Institutional User])
+    Frontend[React + JavaScript Web Application]
 
-    subgraph Backend ["Unified Spring Boot Server (:8080)"]
-        SecFilter[FinviewJwtAuthenticationFilter]
-        BankCtx[BankContext ThreadLocal Guard]
-        
-        subgraph Controllers ["Spring REST Controllers"]
-            AuthController[FinviewAuthController]
-            PlatformController[FinviewPlatformController]
-            LiqController[LiquidityController]
-            IntentController[IntentController]
-            FDIController[CreditManagerController]
-            CBController[CrossBorderController]
-        end
-        
-        subgraph Services ["Core Intelligence Services"]
-            LiqService[LiquidityService]
-            IntentEngine[AssessmentOrchestrationService]
-            OnnxEngine[OnnxInferenceService]
-            TwinService[DigitalTwinService]
-            CBService[CrossBorderPaymentService]
-        end
-        
-        subgraph Repositories ["Spring Data MongoDB Repositories (35 Interfaces)"]
-            MongoRepos[Branch, Assessment, Loan, Corridor Repositories]
+    subgraph Backend[Spring Boot Backend]
+        Auth[Authentication and Access Control]
+        API[Application API Layer]
+
+        subgraph Modules[Financial Intelligence Modules]
+            Liquidity[Liquidity Optimization]
+            Intent[Intent-Based Payment Security]
+            Twin[Customer Financial Digital Twin]
+            CrossBorder[Cross-Border Payment Management]
         end
     end
 
-    subgraph Microservice ["Python Optimization Microservice (:8000)"]
-        FastAPI[FastAPI Router]
-        HighsSolver[HiGHS / Bounded Linear Program Solver]
+    subgraph Optimization[Optimization Service]
+        FastAPI[Python FastAPI Service]
+        HiGHS[HiGHS Linear Programming Solver]
+        FastAPI --> HiGHS
     end
 
-    subgraph Database ["MongoDB Atlas Cloud Replica Set"]
-        MongoCluster[(Database: Treasury & FinTech)]
-    end
+    Database[(MongoDB Atlas)]
 
-    User --> UI_Shell
-    UI_Shell --> Auth_Store
-    Auth_Store --> Mod_Liq & Mod_Intent & Mod_FDI & Mod_CB
-    
-    Mod_Liq & Mod_Intent & Mod_FDI & Mod_CB -->|REST HTTP + JWT Bearer| SecFilter
-    SecFilter --> BankCtx
-    BankCtx --> Controllers
-    
-    Controllers --> Services
-    Services --> Repositories
-    Repositories -->|MongoDB Wire Protocol 5.5.1| MongoCluster
-    
-    LiqService -.->|POST /optimize JSON| FastAPI
-    FastAPI --> HighsSolver
+    User --> Frontend
+    Frontend -->|Secure application requests| Auth
+    Auth --> API
+    API --> Liquidity
+    API --> Intent
+    API --> Twin
+    API --> CrossBorder
+
+    Liquidity -.->|Optimization requests| FastAPI
+    Modules --> Database
 ```
+Architecture Components
+- Web Application: Provides the user interface for the four financial modules.
+- Backend: Handles application APIs, business logic, authentication, and access control.
+- Liquidity Optimization Service: Uses Python and HiGHS to solve supported linear optimization problems.
+- Intent Security Engine: Performs payment risk assessment using behavioural and contextual signals, with machine-learning inference.
+- Digital Twin Services: Manage financial profiles, scenario analysis, and loan restructuring workflows.
+- Cross-Border Services: Support FX information, route comparison, risk review, and sandbox payment workflows.
+- Database: MongoDB Atlas provides persistent application data storage.
+How the Modules Work Together
+FINVIEW combines the four modules into a shared financial decision platform:
+1. Understand financial position: Digital Twin capabilities provide financial context and customer-level insights.
+2. Assess payment intent: Intent Security evaluates payment behaviour and identifies activity that may require additional review.
+3. Plan liquidity: Liquidity Optimization helps assess available funds and evaluate allocation decisions.
+4. Manage payments: Cross-Border Payment capabilities support international payment review, route comparison, and processing workflows.
+The modules provide complementary capabilities. The exact workflow and data exchange depend on the enabled application features and user permissions.
+Platform Capabilities
+- Unified financial intelligence experience.
+- Role-based access for institutional workflows.
+- Human review and approval capabilities for applicable decisions.
+- Mathematical optimization and financial scenario analysis.
+- Machine-learning-assisted payment risk assessment.
+- Cross-border foreign-exchange and route comparison.
+- Sandbox-based payment simulation.
+- Audit-oriented operational workflows.
+Technology Stack
+Backend
+- Java 17
+- Spring Boot
+- Spring Security
+- Spring Data MongoDB
+- Apache Maven
+Frontend
+- React
+- JavaScript
+- Vite
+- Tailwind CSS
+- Recharts and Chart.js
+- TanStack Query
+Optimization Service
+- Python
+- FastAPI
+- Pydantic
+- HiGHS Linear Programming Solver
+Data and Infrastructure
+- MongoDB Atlas
+- Deployed web application and backend services
+- Managed deployment and hosting environments
+Specific production infrastructure addresses, database identifiers, credentials, tokens, and internal configuration values are intentionally not published in this repository documentation.
+Deployment
+Production updates are delivered through the project's deployment workflow. After a successful deployment, users can access the updated application through the official website listed at the top of this README.
 
----
+Deployment configuration, environment variables, credentials, private service addresses, and operational secrets must be maintained in the appropriate hosting-provider settings and must never be committed to a public README or source repository.
+Security and Privacy
+FINVIEW includes authentication, authorization, and role-based access capabilities for institutional workflows.
 
-## 8. Frontend Architecture & Routes
-
-| Route | View Component | Role Allowed | Primary API Invoked |
-|---|---|---|---|
-| `/login` | `LoginPage.tsx` | Public | `POST /api/auth/login`, `POST /api/auth/otp/send` |
-| `/dashboard` | `DashboardPage.tsx` | All Bank Roles | `GET /api/finview/dashboard` |
-| `/intelligence/liquidity/*` | `LiquidityDashboard.jsx` | `TREASURY_OFFICER`, `MANAGER`, `AUDITOR` | `GET /api/summary`, `GET /api/branches` |
-| `/intelligence/intent/*` | `IntentModule.tsx` | `FRAUD_ANALYST`, `MANAGER`, `AUDITOR` | `POST /api/v1/intent/evaluate`, `GET /api/v1/intent` |
-| `/intelligence/digital-twin/*` | `DigitalTwinModule.tsx` | `CREDIT_MANAGER`, `MANAGER`, `CUSTOMER` | `GET /api/credit-manager/negotiations` |
-| `/intelligence/cross-border/*` | `CrossBorderDashboard.jsx` | `PAYMENT_FX_OFFICER`, `MANAGER`, `AUDITOR` | `GET /api/cross-border/system-health`, `/settlement-options` |
-| `/system/audit` | `AuditLogsPage.tsx` | `MANAGER`, `AUDITOR`, `ADMIN` | `GET /api/finview/audit` |
-| `/system/admin` | `AdminPage.tsx` | `ADMIN` only | `GET /api/finview/admin/users`, `/admin/banks` |
-
----
-
-## 9. Backend Architecture & Package Structure
-
-```text
-backend/src/main/java/
-├── bank_decision_engine_backend/   # Cross-border payment routing & FX optimization
-│   ├── config/                     # Mongo initializer & Wise sandbox settings
-│   ├── controller/                 # CrossBorderController (:8080/api/cross-border)
-│   ├── model/                      # PaymentRoute, FxQuote, SettlementOption
-│   ├── repository/                 # 8 Mongo repositories
-│   └── service/                    # Greedy corridor pathfinder & risk screening
-├── com/fdi/banking/                # Financial Digital Twin & Loan Negotiations
-│   ├── controller/                 # CreditManagerController, DigitalTwinController
-│   ├── model/                      # Customer, Loan, FinancialTwin, NegotiationCase
-│   ├── repository/                 # 10 Mongo repositories
-│   └── service/                    # Twin stress simulation & repayment solver
-├── com/finview/platform/           # Unified Portal Core, Security, & Governance
-│   ├── controller/                 # FinviewAuthController, FinviewPlatformController
-│   ├── model/                      # FinviewUser, FinviewBank, FinviewAlert, FinviewAuditLog
-│   ├── repository/                 # 5 Mongo repositories
-│   └── security/                   # FinviewJwtAuthenticationFilter, BankContext
-├── com/intentsecurity/             # APP Scam Intent & Contextual Interventions
-│   ├── controller/                 # IntentController (:8080/api/v1/intent)
-│   ├── model/                      # Assessment, Outcome, BehavioralFeatures
-│   ├── repository/                 # AssessmentRepository, OutcomeRepository
-│   └── service/                    # XGBoost ONNX inference, Risk fusion engine
-└── com/liquidex/                   # Liquidity Reserve & Simplex Optimization
-    ├── controller/                 # LiquidityController, ConstraintController
-    ├── model/                      # BranchDocument, ConstraintDocument
-    ├── repository/                 # BranchRepository, ConstraintRepository
-    └── service/                    # HighsOptimizationClientService, LiquidityService
-```
-
----
-
-
-## 10. Security, Authentication, & RBAC Model
-
-### 10.1 Authentication & Token Mechanism
-- Authentication is handled via `POST /api/auth/login` and secured with HMAC SHA-256 signed JSON Web Tokens (`JWT_SECRET`).
-- Tokens carry institutional claims: `uid`, `email`, `role`, `bankId`, and `linkedCustomerId`.
-- Tokens expire after 8 hours (`JWT_EXPIRATION_MS=28800000`).
-
-### 10.2 Role-Based Access Matrix
-
-| Role Key | Role Label | Permitted Access Scope |
-|---|---|---|
-| `ADMIN` | Platform Admin | System telemetry, institution registration, user governance (`/api/finview/admin/**`). Explicitly blocked (`403 Forbidden`) from confidential bank portfolios. |
-| `MANAGER` | Executive Bank Manager | Read/Write access across all bank modules for the assigned bank. Human-in-the-loop decision approval. |
-| `TREASURY_OFFICER` | Treasury Officer | Full access to Liquidity Optimization (`/api/summary`, `/api/branches/**`, `/api/constraints/**`). |
-| `FRAUD_ANALYST` | Fraud Analyst | Full access to Intent Security evaluation, intervention config, and audit logs. |
-| `CREDIT_MANAGER` | Credit Manager | Full access to Financial Digital Twins, loan stress simulations, and debt negotiation agreements. |
-| `PAYMENT_FX_OFFICER` | FX Settlement Officer | Full access to Cross-Border corridor pathfinding, FX quotes, and sandbox settlements. |
-| `AUDITOR` | Compliance Auditor | Read-only access across all bank modules and compliance audit logs. |
-| `CUSTOMER` | Retail Customer | Scoped exclusively to their personal financial twin and personal loan restructuring requests. |
-
----
-
-
+For security, this public documentation does not disclose:
+- Passwords, API keys, access tokens, OAuth client secrets, or private credentials.
+- Database connection strings, database names, or private database details.
+- Internal service URLs, private deployment addresses, or infrastructure identifiers.
+- Sensitive authentication implementation details.
+- Private customer, transaction, or institutional records.
+Never commit .env files, secret keys, credentials, production tokens, or real customer data to source control. Use the hosting platform's secure environment-variable configuration.
+Development Team
+Developed by FINVIEW Security Team
+- Pravin Pinjarkar
+- Sakshi Tupe
+- Arnav Sowale
+- Sayali Wagh
