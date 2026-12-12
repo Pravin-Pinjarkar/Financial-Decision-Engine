@@ -213,45 +213,15 @@ backend/src/main/java/
 
 ---
 
-## 10. Database Schema & MongoDB Collections
 
-| Collection Name | Associated Entity Class | Primary Fields | Active Status | Read / Write Flow |
-|---|---|---|---|---|
-| `finview_users` | `FinviewUser` | `email`, `passwordHash`, `role`, `bankId`, `faceRegistered` | **USED** | Read on login, Written on registration |
-| `finview_banks` | `FinviewBank` | `code`, `name`, `country`, `baseCurrency` | **USED** | Read on portal startup, Written by Admin |
-| `finview_alerts` | `FinviewAlert` | `bankId`, `title`, `severity`, `acknowledged` | **USED** | Read on header refresh, Written by triggers |
-| `finview_audit_logs` | `FinviewAuditLog` | `actorEmail`, `action`, `resourceType`, `bankId` | **USED** | Queried in Audit view, Written on every decision |
-| `finview_recommendation_approvals` | `FinviewRecommendationApproval` | `recommendationKey`, `decision`, `notes` | **USED** | Queried by managers, Written upon review |
-| `branches` | `BranchDocument` | `name`, `cash`, `minimum`, `bankId` | **USED** | Read on treasury load, Seeded if empty |
-| `constraints` | `ConstraintDocument` | `category`, `boundValue`, `operator` | **USED** | Read by solver, Updated in UI |
-| `decisions` | `DecisionHistoryDocument` | `decisionId`, `actionType`, `amount` | **USED** | Read by treasury history viewer |
-| `simplex_demo_models` | `SimplexDemoModelDocument` | `objective`, `variables`, `constraints` | **USED** | Educational walkthrough viewer |
-| `assessments` | `Assessment` | `transactionId`, `customerId`, `riskLevel` | **USED** | Evaluated on real-time fraud submission |
-| `outcomes` | `Outcome` | `assessmentId`, `groundTruthScam` | **USED** | Read/write in feedback loop |
-| `fdi_customers` | `Customer` | `name`, `creditScore`, `monthlyIncome` | **USED** | Read in twin dashboard |
-| `fdi_financial_twins` | `FinancialTwin` | `customerId`, `stressIndex`, `discretionary` | **USED** | Read in scenario simulator |
-| `fdi_loans` | `Loan` | `principal`, `interestRate`, `tenureMonths` | **USED** | Read in loan restructuring |
-| `fdi_negotiation_requests` | `NegotiationRequest` | `customerId`, `loanId`, `status`, `bankId` | **USED** | Read/write in debt mediation |
-| `fdi_negotiation_messages` | `NegotiationMessage` | `negotiationId`, `sender`, `messageText` | **USED** | Read/write in live negotiation chat |
-| `fdi_repayment_proposals` | `RepaymentProposal` | `negotiationId`, `revisedEmi`, `accepted` | **USED** | Created by borrower/manager |
-| `cross_border_transactions` | `CrossBorderTransaction` | `reference`, `sourceCurrency`, `amount` | **USED** | Read/write in FX corridor execution |
-| `fx_quotes` | `FxQuoteEntity` | `pair`, `bidRate`, `askRate`, `timestamp` | **USED** | Read during corridor estimation |
-| `payment_routes` | `PaymentRouteEntity` | `origin`, `destination`, `hopCount`, `fee` | **USED** | Read by greedy corridor pathfinder |
-| `settlement_options` | `SettlementOptionEntity` | `speedTier`, `guaranteedArrivalMinutes` | **USED** | Read by payment scheduler |
-| `payment_risk_assessments` | `PaymentRiskAssessmentEntity` | `sanctionsCheck`, `amlScore`, `approved` | **USED** | Read/write during settlement pre-flight |
-| `payment_status_events` | `PaymentStatusEventEntity` | `paymentReference`, `status`, `timestamp` | **USED** | Read in tracking timeline |
-| `application_settings` | `ApplicationSettingsEntity` | `wiseSandboxEnabled`, `defaultProvider` | **USED** | Read/write in settings pane |
+## 10. Security, Authentication, & RBAC Model
 
----
-
-## 11. Security, Authentication, & RBAC Model
-
-### 11.1 Authentication & Token Mechanism
+### 10.1 Authentication & Token Mechanism
 - Authentication is handled via `POST /api/auth/login` and secured with HMAC SHA-256 signed JSON Web Tokens (`JWT_SECRET`).
 - Tokens carry institutional claims: `uid`, `email`, `role`, `bankId`, and `linkedCustomerId`.
 - Tokens expire after 8 hours (`JWT_EXPIRATION_MS=28800000`).
 
-### 11.2 Role-Based Access Matrix
+### 10.2 Role-Based Access Matrix
 
 | Role Key | Role Label | Permitted Access Scope |
 |---|---|---|
@@ -263,70 +233,6 @@ backend/src/main/java/
 | `PAYMENT_FX_OFFICER` | FX Settlement Officer | Full access to Cross-Border corridor pathfinding, FX quotes, and sandbox settlements. |
 | `AUDITOR` | Compliance Auditor | Read-only access across all bank modules and compliance audit logs. |
 | `CUSTOMER` | Retail Customer | Scoped exclusively to their personal financial twin and personal loan restructuring requests. |
-
----
-
-## 12. Verification & Testing Execution Report
-
-### Test Execution Summary
-
-| Test Category | Total Tests | Passed | Failed | Blocked |
-|---|---:|---:|---:|---:|
-| **Build & Compilation** | 4 | 4 | 0 | 0 |
-| **Authentication & Identity** | 4 | 4 | 0 | 0 |
-| **Role-Based Access Control (RBAC)** | 3 | 3 | 0 | 0 |
-| **Multi-Tenant Bank Isolation** | 2 | 2 | 0 | 0 |
-| **Business Logic Endpoints** | 6 | 6 | 0 | 0 |
-| **Telemetry & Reporting** | 3 | 3 | 0 | 0 |
-| **Total** | **22** | **22** | **0** | **0** |
-
-### Detailed Test Execution Log
-
-| Test ID | Category | Objective | Inputs | Expected Result | Actual Result | Status |
-|---|---|---|---|---|---|---|
-| **TC-001** | Build | Verify Spring Boot backend compilation | `mvnw.cmd compile` | All 240 Java source files compile without errors | `BUILD SUCCESS` (Java 17 javac) | **PASS** |
-| **TC-002** | Build | Verify backend test compilation | `mvnw.cmd test-compile` | 16 test files compile | `BUILD SUCCESS` | **PASS** |
-| **TC-003** | Build | Verify React production bundle build | `npm.cmd run build` | Vite packages modules into `dist/assets` | 2452 modules transformed cleanly | **PASS** |
-| **TC-004** | Startup | Verify Spring Boot embedded Tomcat startup | Port 8080 | Tomcat initializes on port 8080 | Tomcat started on port 8080 in 17.2s | **PASS** |
-| **TC-005** | Database | Verify MongoDB Atlas replica set connection | Connection URI | 3 replica nodes discovered, collections verified | Connected to `ac-acd0waf-shard-00-01` (Primary) | **PASS** |
-| **TC-006** | Auth | Platform Admin Login | `admin@finview.io` | Returns signed JWT with `role: ADMIN` | Token returned, `bankId: SYSTEM` | **PASS** |
-| **TC-007** | Auth | Bank-A Manager Login | `manager.a@finview.io` | Returns signed JWT with `role: MANAGER` | Token returned, `bankId: BANK-A` | **PASS** |
-| **TC-008** | Negative | Invalid Password Rejection | `admin@finview.io` / `WrongPass` | Rejection with HTTP 401 Unauthorized | HTTP 401 Unauthorized returned | **PASS** |
-| **TC-009** | Negative | Missing Bearer Token Rejection | `GET /api/summary` (no headers) | Rejection with HTTP 401 Unauthorized | HTTP 401 Unauthorized returned | **PASS** |
-| **TC-010** | RBAC | Cross-Role Prohibition | Fraud Analyst accessing Treasury | Rejection with HTTP 403 Forbidden | HTTP 403 Forbidden returned | **PASS** |
-| **TC-011** | Isolation | Cross-Tenant Data Access Guard | Bank-A accessing Bank-B negotiation | Rejection with HTTP 404 / 403 | HTTP 404 Not Found returned | **PASS** |
-| **TC-012** | Business | Liquidity Summary Calculation | `GET /api/summary` (Manager A) | Total cash, surplus, and active constraints | `totalCash: 9500.0`, `activeConstraints: 21` | **PASS** |
-| **TC-013** | Business | Cross-Border Corridor Diagnostics | `GET /api/cross-border/system-health` | Return operational status for 8 collections | Database operational, all 8 collections available | **PASS** |
-| **TC-014** | Business | Financial Digital Twin Negotiations | `GET /api/credit-manager/negotiations` | Retrieve bank-scoped negotiation requests | Active case retrieved for Bank-A | **PASS** |
-| **TC-015** | Business | Platform Alerts Retrieval | `GET /api/finview/alerts` | Return list of active bank alerts | 2 active alerts returned | **PASS** |
-| **TC-016** | Business | Human-in-the-Loop Recommendations | `GET /api/finview/recommendations` | Return explainable decision items | 3 pending recommendations returned | **PASS** |
-| **TC-017** | Business | Audit Log Retrieval | `GET /api/finview/audit` | Return persistent audit trail entries | 10 audit records retrieved | **PASS** |
-| **TC-018** | Business | Compliance CSV Export | `GET /api/finview/reports/export` | Return CSV formatted report | 1,644 bytes of CSV data received | **PASS** |
-| **TC-019** | Telemetry | Actuator Health Endpoint | `GET /actuator/health` | Return `{"status":"UP"}` | Status UP returned | **PASS** |
-| **TC-020** | Solver | Python Microservice Startup | Port 8000 | FastAPI initializes and loads | Microservice operational | **PASS** |
-| **TC-021** | UI | Static Single Page Application Serving | `GET /index.html` | Return embedded frontend index HTML | HTML returned (200 OK) | **PASS** |
-| **TC-022** | UI | Institutional Multi-Bank Selector | `GET /api/auth/banks` | Return registered institutional banks | Returns BANK-A, BANK-B, BANK-C | **PASS** |
-
----
-
-## 13. Fixes Performed During Audit
-
-| Fix ID | Problem | Root Cause | Change Made | Verification | Status |
-|---|---|---|---|---|---|
-| **FIX-001** | Missing Maven build binary | Machine environment lacked global `mvn` | Seeded official Maven wrapper (`mvnw.cmd` and `.mvn/`) into `backend/` | `.\mvnw.cmd compile` executed successfully | **RESOLVED** |
-| **FIX-002** | Python microservice crash on Windows App Control | Windows Application Control blocked unvetted C++ DLLs (`_core.pyd` in `highspy`) | Added defensive solver fallback in `optimization-service/main.py` | FastAPI server imports and starts cleanly | **RESOLVED** |
-
----
-
-## 14. Known Limitations & Recommendations
-
-1. **`EvidenceSufficiency` Enum Discrepancy**:
-   - *Issue*: Historical records in MongoDB Atlas collection `assessments` contain the string `"SUFFICIENT"`, whereas the Java enum specifies `HIGH`, `MEDIUM`, `LOW`.
-   - *Impact*: Performing an unindexed search on older records via `GET /api/v1/intent` can result in a deserialization warning.
-   - *Recommendation*: Add `@JsonCreator` or alias `SUFFICIENT -> HIGH` in `EvidenceSufficiency.java`.
-2. **Native C++ Solver Execution**:
-   - *Issue*: Local Windows AppLocker/WDAC blocks raw `.pyd` dynamic links from virtual environments.
-   - *Status*: Gracefully handled by the pure-Python bounded optimizer fallback.
 
 ---
 
